@@ -8,12 +8,16 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 
-VERSION = 2
-# Valeurs par défaut de la version 1, que le programme écrivait dans le fichier.
+VERSION = 3
+# Valeurs par défaut des versions précédentes, que le programme écrivait dans le fichier.
 ANCIENS_DEFAUTS = {
-    "seuil_bas": 0.75, "seuil_haut": -0.03, "delai_bas": 0.6, "delai_haut": 0.7,
-    "vitesse_min": 200.0, "vitesse_max": 600.0,
+    1: {
+        "seuil_bas": 0.75, "seuil_haut": -0.03, "delai_bas": 0.6, "delai_haut": 0.7,
+        "vitesse_min": 200.0, "vitesse_max": 600.0,
+    },
+    2: {"seuil_haut": 0.05, "vitesse_min": 40.0, "vitesse_max": 700.0},
 }
+VITESSES_POSSIBLES = (30.0, 3000.0)
 
 
 def dossier_donnees() -> Path:
@@ -26,7 +30,7 @@ class Reglages:
     # Positions verticales du regard : 0 = haut de l'écran, 1 = bas de l'écran.
     # Une valeur négative est au-dessus de l'écran, là où se trouve la webcam.
     seuil_bas: float = 0.60
-    seuil_haut: float = 0.05
+    seuil_haut: float = 0.12
     # Marge à franchir pour sortir d'une zone, contre les hésitations.
     marge_sortie: float = 0.06
 
@@ -36,8 +40,8 @@ class Reglages:
 
     # Vitesse, en unités de molette par seconde (120 = un cran de molette).
     # Elle grandit en proportion, du minimum au bord de la zone au maximum tout au bout.
-    vitesse_min: float = 40.0
-    vitesse_max: float = 700.0
+    vitesse_min: float = 15.0
+    vitesse_max: float = 250.0
     # Taille d'un envoi. Mettre 120 si un logiciel ignore les petits mouvements.
     pas_molette: int = 30
 
@@ -51,13 +55,13 @@ class Reglages:
         """Lit le fichier, ou le crée avec les valeurs par défaut."""
         if not chemin.exists():
             reglages = cls()
-            reglages._enregistrer(chemin)
+            reglages.enregistrer(chemin)
             return reglages
         try:
             contenu = json.loads(chemin.read_text(encoding="utf-8-sig"))
-            if contenu.get("version", 1) < VERSION:
-                # Garde ce que la personne a changé, met à jour le reste.
-                contenu = {n: v for n, v in contenu.items() if ANCIENS_DEFAUTS.get(n) != v}
+            # Garde ce que la personne a changé, met à jour le reste.
+            anciens = ANCIENS_DEFAUTS.get(contenu.get("version", 1), {})
+            contenu = {n: v for n, v in contenu.items() if anciens.get(n) != v}
             connus = {f.name: type(f.default) for f in fields(cls)}
             valeurs = {n: connus[n](v) for n, v in contenu.items() if n in connus}
         except (ValueError, TypeError, AttributeError) as erreur:
@@ -66,10 +70,16 @@ class Reglages:
         if reglages.pas_molette < 1:
             raise ValueError(f"pas_molette doit valoir au moins 1 dans {chemin}")
         if len(valeurs) < len(connus):  # montre aussi les nouveaux réglages
-            reglages._enregistrer(chemin)
+            reglages.enregistrer(chemin)
         return reglages
 
-    def _enregistrer(self, chemin: Path) -> None:
+    def multiplier_vitesse(self, facteur: float) -> None:
+        lente, rapide = VITESSES_POSSIBLES
+        voulue = min(max(self.vitesse_max * facteur, lente), rapide)
+        self.vitesse_min *= voulue / self.vitesse_max
+        self.vitesse_max = voulue
+
+    def enregistrer(self, chemin: Path) -> None:
         chemin.parent.mkdir(parents=True, exist_ok=True)
         contenu = {"version": VERSION, **asdict(self)}
         chemin.write_text(json.dumps(contenu, indent=2), encoding="utf-8")

@@ -54,10 +54,36 @@ def test_tout_l_ecran_est_dedans(hasard, cote, hauteur):
     assert part_dehors(calibrage, hasard, hauteur=hauteur, cote=cote) < 0.1
 
 
-@pytest.mark.parametrize("cote, hauteur", [(0.5, 1.5), (-0.6, 0.8), (1.6, 0.8)])
+@pytest.mark.parametrize("cote, hauteur", [(0.5, 1.6), (-0.6, 0.8), (1.6, 0.8)])
 def test_regarder_a_cote_est_dehors(hasard, cote, hauteur):
     calibrage = calibrer(recolte_simulee(hasard))
     assert part_dehors(calibrage, hasard, hauteur=hauteur, cote=cote) > 0.9
+
+
+def test_regarder_plus_haut_que_la_camera_reste_une_remontee(hasard):
+    calibrage = calibrer(recolte_simulee(hasard))
+    assert part_dehors(calibrage, hasard, hauteur=-0.6) == 0
+
+
+def test_recentrer_ne_bloque_pas_la_remontee(hasard):
+    """Cas réel : après un recentrage de +0,14, regarder la caméra ne remontait plus."""
+    recolte = recolte_simulee(hasard)
+    calibrage = calibrer(recolte)
+    # La personne se redresse : tout se décale, puis elle recentre.
+    calibrage.recentrer([mesure_simulee(0.36, hasard) for _ in range(30)])
+    positions = [calibrage.position(mesure_simulee(-0.29, hasard), MARGE) for _ in range(50)]
+    assert np.median(positions) < Reglages().seuil_haut
+
+
+def test_la_tete_tournee_pendant_le_calibrage_n_elargit_pas_un_cote(hasard):
+    """Cas réel : la tête suivait les points à gauche, et la gauche n'était plus exclue."""
+    recolte = [
+        (c, [replace(m, tete=np.array([0.19 if c.x < 0.5 else -0.02, 0.0])) for m in mesures])
+        for c, mesures in recolte_simulee(hasard)
+    ]
+    calibrage = calibrer(recolte)
+    a_gauche = replace(mesure_simulee(0.8, hasard), tete=np.array([0.45, 0.0]))
+    assert calibrage.position(a_gauche, MARGE) == HORS_ECRAN
 
 
 def test_tete_tournee_est_dehors(hasard):
@@ -96,7 +122,7 @@ def test_un_calibrage_de_l_ancienne_version_est_a_refaire(hasard, tmp_path):
     chemin = tmp_path / "calibrage.json"
     calibrer(recolte_simulee(hasard)).enregistrer(chemin)
     contenu = json.loads(chemin.read_text())
-    for nom in ("pente_ecran", "origine_ecran", "tete_min", "tete_max"):
+    for nom in ("colonnes", "pente_bas", "origine_bas", "tete", "recolte"):
         del contenu[nom]
     chemin.write_text(json.dumps(contenu))
     assert Calibrage.charger(chemin) is None

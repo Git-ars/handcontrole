@@ -31,9 +31,7 @@ def main() -> int:
 
     systeme = SystemeWindows()
     systeme.preparer()
-    Application(
-        SuiviWebcam(modele, reglages.camera), systeme, reglages, dossier / "calibrage.json"
-    ).lancer()
+    Application(SuiviWebcam(modele, reglages.camera), systeme, reglages, dossier).lancer()
     return 0
 
 

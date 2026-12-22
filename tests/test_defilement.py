@@ -27,7 +27,7 @@ def lecteur():
     return lecteur
 
 
-@pytest.mark.parametrize("position", [0.15, 0.3, 0.5, 0.57])
+@pytest.mark.parametrize("position", [0.19, 0.3, 0.5, 0.57])
 def test_ne_bouge_pas_pendant_la_lecture(lecteur, position):
     assert not any(lecteur.regarder(position, 5))
 
@@ -48,7 +48,7 @@ def test_s_arrete_vite_quand_on_reprend_la_lecture(lecteur):
     assert not any(vitesses[8:])  # moins de 0,3 seconde
 
 
-@pytest.mark.parametrize("positions", [(0.62, 0.70, 0.78, 0.86, 0.94), (0.04, 0.0, -0.04, -0.08, -0.12)])
+@pytest.mark.parametrize("positions", [(0.62, 0.70, 0.78, 0.86, 0.94), (0.10, 0.05, 0.0, -0.05, -0.10)])
 def test_la_vitesse_est_proportionnelle_au_regard(lecteur, positions):
     vitesses = [abs(lecteur.regarder(p, 3)[-1]) for p in positions]
     ecarts = [b - a for a, b in zip(vitesses, vitesses[1:])]

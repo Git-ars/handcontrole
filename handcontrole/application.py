@@ -22,12 +22,13 @@ RACCOURCIS = "PRCQ"
 
 
 class Application:
-    def __init__(self, suivi, systeme, reglages: Reglages, chemin_calibrage: Path):
+    def __init__(self, suivi, systeme, reglages: Reglages, dossier: Path):
         self.suivi = suivi
         self.systeme = systeme
         self.reglages = reglages
-        self.chemin_calibrage = chemin_calibrage
-        self.calibrage = Calibrage.charger(chemin_calibrage)
+        self.chemin_reglages = dossier / "reglages.json"
+        self.chemin_calibrage = dossier / "calibrage.json"
+        self.calibrage = Calibrage.charger(self.chemin_calibrage)
         self.defileur = Defileur(reglages)
         self.molette = Molette(reglages.pas_molette)
 
@@ -46,7 +47,13 @@ class Application:
         self.racine = tk.Tk()
         self.racine.withdraw()
         self.bandeau = Bandeau(
-            self.racine, reglages, self.basculer_pause, self.recentrer, self.demander_calibrage, self.quitter
+            self.racine,
+            reglages,
+            pause=self.basculer_pause,
+            recentrer=self.recentrer,
+            calibrer=self.demander_calibrage,
+            quitter=self.quitter,
+            changer_vitesse=self.changer_vitesse,
         )
         self.racine.update()
         self.systeme.ne_jamais_activer(self.bandeau.fenetre.winfo_id())
@@ -74,6 +81,11 @@ class Application:
     def basculer_pause(self) -> None:
         self.en_pause = not self.en_pause
         self._arreter_defilement()
+
+    def changer_vitesse(self, facteur: float) -> None:
+        self.reglages.multiplier_vitesse(facteur)
+        self.reglages.enregistrer(self.chemin_reglages)
+        self.bandeau.montrer_vitesse(self.reglages)
 
     def demander_calibrage(self) -> None:
         if self._ecran is not None:

@@ -114,6 +114,7 @@ class Bandeau:
         recentrer: Callable[[], None],
         calibrer: Callable[[], None],
         quitter: Callable[[], None],
+        changer_vitesse: Callable[[float], None],
     ):
         self.fenetre = tk.Toplevel(racine, bg=FOND)
         self.fenetre.overrideredirect(True)
@@ -134,8 +135,17 @@ class Bandeau:
 
         colonne = tk.Frame(self.fenetre, bg=FOND)
         colonne.pack(side="left", fill="both", expand=True, padx=6, pady=6)
-        self.etat = tk.Label(colonne, bg=FOND, fg=TEXTE, font=(POLICE, 11, "bold"), anchor="w")
-        self.etat.pack(fill="x")
+        ligne = tk.Frame(colonne, bg=FOND)
+        ligne.pack(fill="x")
+        reglage = tk.Frame(ligne, bg=FOND)
+        reglage.pack(side="right")
+        self._bouton(reglage, " − ", lambda: changer_vitesse(0.8), espace=0)
+        self.vitesse = tk.Label(reglage, bg=FOND, fg=DISCRET, font=(POLICE, 10))
+        self.vitesse.pack(side="left")
+        self._bouton(reglage, " + ", lambda: changer_vitesse(1.25), espace=0)
+        self.montrer_vitesse(reglages)
+        self.etat = tk.Label(ligne, bg=FOND, fg=TEXTE, font=(POLICE, 11, "bold"), anchor="w")
+        self.etat.pack(side="left")
         boutons = tk.Frame(colonne, bg=FOND)
         boutons.pack(fill="x")
         self.bouton_pause = self._bouton(boutons, "Pause", pause)
@@ -143,11 +153,14 @@ class Bandeau:
         self._bouton(boutons, "Calibrer", calibrer)
         self._bouton(boutons, "Quitter", quitter)
 
-    def _bouton(self, parent: tk.Widget, texte: str, action: Callable[[], None]) -> tk.Label:
+    def _bouton(self, parent: tk.Widget, texte: str, action: Callable[[], None], espace: int = 14) -> tk.Label:
         bouton = tk.Label(parent, text=texte, bg=FOND, fg=ACCENT, font=(POLICE, 10), cursor="hand2")
-        bouton.pack(side="left", padx=(0, 14))
+        bouton.pack(side="left", padx=(0, espace))
         bouton.bind("<Button-1>", lambda _: action())
         return bouton
+
+    def montrer_vitesse(self, reglages: Reglages) -> None:
+        self.vitesse.config(text=f"Vitesse {reglages.vitesse_max:.0f}")
 
     def _y_jauge(self, position: float) -> float:
         limitee = min(max(position, HAUTEUR_CAMERA), 1.0)

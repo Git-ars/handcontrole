@@ -16,7 +16,9 @@ ERREUR_ACCEPTABLE = 0.15  # fraction de la hauteur de l'écran
 MESURES_MINIMALES = 5  # par point regardé
 REGULARISATION = 0.02
 HORS_ECRAN = math.inf  # position renvoyée quand le regard est ailleurs
-ROTATION_TETE_MAXIMALE = math.radians(20)  # au-delà de ce qui a été vu au calibrage
+ROTATION_TETE_MAXIMALE = math.radians(20)  # par rapport à la tête pendant le calibrage
+DEMI_LARGEUR_MINIMALE = 4.0  # cm ; évite un écran de largeur nulle si le calibrage est bruité
+GAUCHE, CENTRE, DROITE = 0.1, 0.5, 0.9  # colonnes des points à regarder
 
 
 @dataclass(frozen=True)
@@ -34,11 +36,15 @@ class Cible:
 CIBLES = tuple(
     [
         Cible(x, y, 0)
-        for x, y in ((0.5, HAUTEUR_CAMERA), (0.1, 0.1), (0.9, 0.3), (0.5, 0.5), (0.1, 0.7), (0.9, 0.95))
+        for x, y in (
+            (CENTRE, HAUTEUR_CAMERA), (GAUCHE, 0.1), (DROITE, 0.3), (CENTRE, 0.5), (GAUCHE, 0.7), (DROITE, 0.95)
+        )
     ]
     + [
         Cible(x, y, 1)
-        for x, y in ((0.1, 0.95), (0.9, 0.7), (0.5, 0.5), (0.1, 0.3), (0.9, 0.1), (0.5, HAUTEUR_CAMERA))
+        for x, y in (
+            (GAUCHE, 0.95), (DROITE, 0.7), (CENTRE, 0.5), (GAUCHE, 0.3), (DROITE, 0.1), (CENTRE, HAUTEUR_CAMERA)
+        )
     ]
 )
 
@@ -55,11 +61,14 @@ class Calibrage:
     constante: float
     seuil_yeux_fermes: float
     erreur: float  # erreur moyenne d'un passage à l'autre, en fraction de l'écran
-    # Passage du point visé (en cm) à l'écran, pour savoir si le regard en sort.
-    pente_ecran: np.ndarray
-    origine_ecran: np.ndarray
-    tete_min: np.ndarray
-    tete_max: np.ndarray
+    # Pour savoir si le regard sort de l'écran, à partir du point visé en cm :
+    # abscisses mesurées en regardant les colonnes gauche, centrale et droite...
+    colonnes: np.ndarray
+    # ... et passage de l'ordonnée à la hauteur sur l'écran.
+    pente_bas: float
+    origine_bas: float
+    tete: np.ndarray  # orientation habituelle
+    recolte: list  # valeur médiane de chaque cible, pour comprendre un mauvais calibrage
     decalage: float = 0.0
 
     @property
@@ -80,14 +89,21 @@ class Calibrage:
     def _est_dehors(self, mesure: Mesure, hauteur: float, marge: float) -> bool:
         if hauteur > 1 + marge:
             return True
-        trop_tournee = (mesure.tete < self.tete_min - ROTATION_TETE_MAXIMALE) | (
-            mesure.tete > self.tete_max + ROTATION_TETE_MAXIMALE
-        )
-        if trop_tournee.any():
+        if (np.abs(mesure.tete - self.tete) > ROTATION_TETE_MAXIMALE).any():
             return True
         # Le point visé est moins précis, surtout en hauteur : la marge est plus large.
-        x, y = mesure.point * self.pente_ecran + self.origine_ecran
-        return bool(abs(x - 0.5) > 0.5 + 2 * marge or y > 1 + 3 * marge or y < HAUTEUR_CAMERA - 3 * marge)
+        if abs(self._cote(mesure.point[0]) - 0.5) > 0.5 + 2 * marge:
+            return True
+        # Rien vers le haut : regarder au-dessus de l'écran sert à remonter.
+        return bool(mesure.point[1] * self.pente_bas + self.origine_bas > 1 + 3 * marge)
+
+    def _cote(self, abscisse: float) -> float:
+        """Position horizontale sur l'écran, avec une échelle propre à chaque côté."""
+        gauche, centre, droite = self.colonnes
+        vers_la_gauche = (abscisse - centre) / (gauche - centre)
+        if vers_la_gauche > 0:
+            return CENTRE + vers_la_gauche * (GAUCHE - CENTRE)
+        return CENTRE + (abscisse - centre) / (droite - centre) * (DROITE - CENTRE)
 
     def _hauteur(self, mesure: Mesure) -> float:
         normalisee = (mesure.valeurs - self.centre) / self.echelle
@@ -99,7 +115,9 @@ class Calibrage:
         if len(ouvertes) < MESURES_MINIMALES:
             return False
         self.decalage += 0.5 - float(np.median([self._hauteur(m) for m in ouvertes]))
-        self.origine_ecran = 0.5 - np.median([m.point for m in ouvertes], axis=0) * self.pente_ecran
+        abscisse, ordonnee = np.median([m.point for m in ouvertes], axis=0)
+        self.colonnes = self.colonnes + abscisse - self.colonnes[1]
+        self.origine_bas = 0.5 - float(ordonnee) * self.pente_bas
         return True
 
     def enregistrer(self, chemin: Path) -> None:
@@ -112,10 +130,11 @@ class Calibrage:
             "constante": self.constante,
             "seuil_yeux_fermes": self.seuil_yeux_fermes,
             "erreur": self.erreur,
-            "pente_ecran": self.pente_ecran.tolist(),
-            "origine_ecran": self.origine_ecran.tolist(),
-            "tete_min": self.tete_min.tolist(),
-            "tete_max": self.tete_max.tolist(),
+            "colonnes": self.colonnes.tolist(),
+            "pente_bas": self.pente_bas,
+            "origine_bas": self.origine_bas,
+            "tete": self.tete.tolist(),
+            "recolte": self.recolte,
             "decalage": self.decalage,
         }
         chemin.write_text(json.dumps(contenu, indent=2), encoding="utf-8")
@@ -127,7 +146,7 @@ class Calibrage:
             c = json.loads(chemin.read_text(encoding="utf-8"))
             if c.pop("mesures") != list(NOMS_MESURES):
                 return None
-            for nom in ("centre", "echelle", "poids", "pente_ecran", "origine_ecran", "tete_min", "tete_max"):
+            for nom in ("centre", "echelle", "poids", "colonnes", "tete"):
                 c[nom] = np.array(c[nom], dtype=float)
             return cls(**c)
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -153,13 +172,19 @@ def calibrer(recolte: list[tuple[Cible, list[Mesure]]]) -> Calibrage:
         fermetures.append(habituelle)
 
     x, y, passage = np.array(valeurs), np.array(hauteurs), np.array(passages)
-    erreurs = []
+    essais = np.empty(len(y))
     for exclu in (0, 1):
         appris = _ajuster(x[passage != exclu], y[passage != exclu])
-        erreurs.extend(np.abs(_predire(x[passage == exclu], *appris) - y[passage == exclu]))
+        essais[passage == exclu] = _predire(x[passage == exclu], *appris)
 
     centre, echelle, poids, constante = _ajuster(x, y)
-    pente, origine = _situer_ecran(np.array(points), np.array([(c.x, c.y) for c, _ in recolte]))
+    # Des mesures bruitées rapprochent tout du centre, et le haut devient inaccessible :
+    # on étire d'autant, sans dépasser le raisonnable.
+    etendue = float(np.polyfit(y, essais, 1)[0])
+    poids = poids / min(max(etendue, 0.6), 1.0)
+
+    points = np.array(points)
+    pente, origine = _ajuster_bas(points[:, 1], y)
     return Calibrage(
         centre=centre,
         echelle=echelle,
@@ -167,23 +192,32 @@ def calibrer(recolte: list[tuple[Cible, list[Mesure]]]) -> Calibrage:
         constante=constante,
         # Les paupières baissent quand on regarde en bas : le seuil doit rester au-dessus.
         seuil_yeux_fermes=min(max(0.5, max(fermetures) + 0.15), 0.9),
-        erreur=float(np.mean(erreurs)),
-        pente_ecran=pente,
-        origine_ecran=origine,
-        tete_min=np.min(tetes, axis=0),
-        tete_max=np.max(tetes, axis=0),
+        erreur=float(np.mean(np.abs(essais - y))),
+        colonnes=_situer_colonnes(points[:, 0], np.array([cible.x for cible, _ in recolte])),
+        pente_bas=pente,
+        origine_bas=origine,
+        tete=np.median(tetes, axis=0),
+        recolte=[
+            {"x": c.x, "y": c.y, "valeurs": v.tolist(), "point": p.tolist(), "tete": t.tolist()}
+            for (c, _), v, p, t in zip(recolte, valeurs, points, tetes)
+        ],
     )
 
 
-def _situer_ecran(points: np.ndarray, cibles: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Droite des moindres carrés, séparément pour chaque axe.
+def _situer_colonnes(abscisses: np.ndarray, x: np.ndarray) -> np.ndarray:
+    """Abscisse mesurée pour chaque colonne de points."""
+    gauche, centre, droite = (float(np.median(abscisses[x == c])) for c in (GAUCHE, CENTRE, DROITE))
+    # L'image n'est pas en miroir : la gauche de l'écran a la plus grande abscisse.
+    return np.array([
+        max(gauche, centre + DEMI_LARGEUR_MINIMALE), centre, min(droite, centre - DEMI_LARGEUR_MINIMALE)
+    ])
 
-    Si les mesures sont trop bruitées la pente s'aplatit : on ne croit alors pas à tort
-    que le regard est dehors.
-    """
-    ecarts = points - points.mean(axis=0)
-    pente = (ecarts * cibles).sum(axis=0) / np.maximum((ecarts**2).sum(axis=0), 1e-6)
-    return pente, cibles.mean(axis=0) - points.mean(axis=0) * pente
+
+def _ajuster_bas(ordonnees: np.ndarray, y: np.ndarray) -> tuple[float, float]:
+    """Droite des moindres carrés. Avec trop de bruit elle s'aplatit et n'exclut plus rien."""
+    ecarts = ordonnees - ordonnees.mean()
+    pente = float(ecarts @ y / max(ecarts @ ecarts, 1e-6))
+    return pente, float(y.mean() - ordonnees.mean() * pente)
 
 
 def _ajuster(x: np.ndarray, y: np.ndarray):

@@ -8,13 +8,14 @@ from handcontrole.reglages import ANCIENS_DEFAUTS, Reglages
 def test_cree_le_fichier_puis_relit_les_changements(tmp_path):
     chemin = tmp_path / "sous" / "reglages.json"
     assert Reglages.charger(chemin) == Reglages()
-    chemin.write_text('{"version": 2, "vitesse_max": 300, "inconnu": 1}', encoding="utf-8-sig")
+    chemin.write_text('{"version": 3, "vitesse_max": 300, "inconnu": 1}', encoding="utf-8-sig")
     assert Reglages.charger(chemin) == Reglages(vitesse_max=300.0)
 
 
-def test_met_a_jour_un_ancien_fichier_sans_perdre_les_choix(tmp_path):
+@pytest.mark.parametrize("version", [1, 2])
+def test_met_a_jour_un_ancien_fichier_sans_perdre_les_choix(tmp_path, version):
     chemin = tmp_path / "reglages.json"
-    ancien = {**ANCIENS_DEFAUTS, "marge_sortie": 0.06, "pas_molette": 30, "camera": 1, "vitesse_max": 450.0}
+    ancien = {**ANCIENS_DEFAUTS[version], "version": version, "marge_sortie": 0.06, "pas_molette": 30, "camera": 1, "vitesse_max": 450.0}
     chemin.write_text(json.dumps(ancien))
     attendu = Reglages(camera=1, vitesse_max=450.0)
     assert Reglages.charger(chemin) == attendu

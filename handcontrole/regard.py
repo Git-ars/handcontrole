@@ -35,6 +35,8 @@ ECARTS_MINIMAUX = np.array([0.02, 0.03, 0.08, 0.08, 0.08, 0.04, 0.03, 0.02])
 # Déplacement de l'iris rapporté à la largeur de l'œil, pour un œil tourné à 90 degrés :
 # rayon du globe (12 mm) divisé par la largeur de la fente (30 mm).
 ROTATION_OEIL = 0.4
+# Angle de l'œil quand MediaPipe donne un regard de côté au maximum (radians).
+ROTATION_EXPRESSION = 0.45
 ANGLE_MAXIMAL = 1.2  # radians ; au-delà la tangente s'envole
 
 
@@ -84,6 +86,11 @@ def extraire_mesure(reperes, expressions, matrice, largeur: int, hauteur: int) -
         math.atan2(matrice[2][1], matrice[2][2]),
     ])
     yeux = np.arcsin(np.clip(np.array([np.mean(iris_cote), np.mean(iris)]) / ROTATION_OEIL, -1, 1))
+    # Sur les côtés, l'iris seul est mal mesuré quand il touche le coin de l'œil.
+    # La gauche de la personne est à droite dans l'image.
+    vers_sa_gauche = scores["eyeLookOutLeft"] + scores["eyeLookInRight"]
+    vers_sa_droite = scores["eyeLookInLeft"] + scores["eyeLookOutRight"]
+    yeux[0] = (yeux[0] + ROTATION_EXPRESSION * (vers_sa_gauche - vers_sa_droite) / 2) / 2
     direction = np.clip(tete + yeux, -ANGLE_MAXIMAL, ANGLE_MAXIMAL)
     depart = np.array([matrice[0][3], -matrice[1][3]])
     cible = depart + abs(matrice[2][3]) * np.tan(direction)

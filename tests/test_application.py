@@ -17,7 +17,7 @@ def appli(tmp_path, monkeypatch):
     monkeypatch.setattr(application, "DUREE_FIXATION", 0.1)
     monkeypatch.setattr(application, "DUREE_MESURE", 0.4)
     try:
-        appli = Application(SuiviSimule(), SystemeSimule(), Reglages(), tmp_path / "calibrage.json")
+        appli = Application(SuiviSimule(), SystemeSimule(), Reglages(), tmp_path)
     except tkinter.TclError as erreur:
         pytest.skip(f"pas d'écran : {erreur}")
     appli.racine.after(0, appli._tic)
@@ -95,6 +95,15 @@ def test_parcours_complet(appli):
     envois.clear()
     avancer(appli, 0.5)
     assert envois == []
+
+
+def test_les_boutons_de_vitesse_sont_retenus(appli):
+    avant = appli.reglages.vitesse_max
+    appli.changer_vitesse(0.8)
+    assert Reglages.charger(appli.chemin_reglages).vitesse_max == pytest.approx(avant * 0.8)
+    for _ in range(40):
+        appli.changer_vitesse(0.8)
+    assert 0 < appli.reglages.vitesse_min < appli.reglages.vitesse_max
 
 
 def test_calibrage_refuse_puis_annule(appli):

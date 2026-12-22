@@ -24,6 +24,8 @@ Fonctionne sous Windows avec tout logiciel qui réagit à la molette : lecteur P
 | Ctrl+Alt+C | Calibrer | Refait le calibrage, si tu changes de place ou d'éclairage |
 | Ctrl+Alt+Q | Quitter | Ferme le programme |
 
+Les boutons − et + du bandeau changent la vitesse, qui est retenue pour la fois suivante.
+
 La jauge à gauche du bandeau montre où le programme pense que tu regardes. Les deux traits sont les limites des zones.
 
 ## Régler
@@ -34,10 +36,10 @@ Le fichier `%APPDATA%\handcontrole\reglages.json` est lu au démarrage. Les haut
 |---|---|
 | Descend trop tôt pendant la lecture | augmenter `seuil_bas` (0.60) ou `delai_bas` (0.4 s) |
 | Ne descend pas assez facilement | baisser `seuil_bas` |
-| Remonte tout seul | baisser `seuil_haut` (0.05) |
+| Remonte tout seul | baisser `seuil_haut` (0.12) |
 | Défile encore quand tu regardes ailleurs | baisser `marge_ecran` (0.15) |
 | Affiche « Tu regardes ailleurs » à tort | recentrer, sinon augmenter `marge_ecran` |
-| Trop rapide ou trop lent | `vitesse_max` (700), et `vitesse_min` (40) pour le bord de la zone |
+| Trop rapide ou trop lent | boutons − et + du bandeau, ou `vitesse_max` (250) et `vitesse_min` (15, au bord de la zone) |
 | Un logiciel ne défile pas | `pas_molette` à 120 |
 | Mauvaise webcam | `camera` à 1, 2... |
 
