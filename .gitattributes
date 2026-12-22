@@ -1,1 +1,8 @@
 *.bat text eol=crlf
+requirements.txt text eol=lf
+# Absents du zip que télécharge l'application.
+.gitattributes export-ignore
+.gitignore export-ignore
+.github export-ignore
+requirements-dev.txt export-ignore
+tests export-ignore

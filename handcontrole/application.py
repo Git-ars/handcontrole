@@ -4,13 +4,18 @@ from __future__ import annotations
 
 import time
 import tkinter as tk
+import traceback
+from collections import deque
 from pathlib import Path
+from statistics import median
 from tkinter import messagebox
 
 from .calibrage import CIBLES, HORS_ECRAN, Calibrage, CalibrageImpossible, Cible, calibrer
-from .defilement import Defileur, Molette
+from .defilement import ABSENCE_TOLEREE, FENETRE_LISSAGE, Defileur, Molette
+from .fenetre import REGLAGES_AJUSTABLES, TITRE, Fenetre
 from .interface import ACTIF, ALERTE, DISCRET, TEXTE, Bandeau, EcranCalibrage, PointCentral
 from .mains import Main, Pince
+from .maj import MisesAJour
 from .regard import Mesure
 from .reglages import Reglages
 
@@ -25,10 +30,12 @@ RACCOURCIS = "PYMRCQ"
 
 
 class Application:
-    def __init__(self, suivi, systeme, reglages: Reglages, dossier: Path):
+    def __init__(self, suivi, systeme, reglages: Reglages, dossier: Path, maj: MisesAJour, version: str):
         self.suivi = suivi
         self.systeme = systeme
         self.reglages = reglages
+        self.maj = maj
+        self.redemarrer = False  # vrai quand une mise à jour vient d'être installée
         self.chemin_reglages = dossier / "reglages.json"
         self.chemin_calibrage = dossier / "calibrage.json"
         self.calibrage = Calibrage.charger(self.chemin_calibrage)
@@ -44,6 +51,8 @@ class Application:
         self._numero_image = 0
         self._instant_image = 0.0
         self._dernier_pas = time.monotonic()
+        # Points regardés récemment (instant, côté, hauteur), pour les montrer.
+        self._regards: deque[tuple[float, float, float]] = deque()
         self._ecran: EcranCalibrage | None = None
         self._point: PointCentral | None = None
         # Étape en cours d'un calibrage ou d'un recentrage.
@@ -52,22 +61,42 @@ class Application:
         self._debut_cible: float | None = None
 
         self.racine = tk.Tk()
-        self.racine.withdraw()
-        self.bandeau = Bandeau(
+        self.racine.report_callback_exception = self._signaler_panne
+        zone = self.systeme.zone_de_travail()
+        self.fenetre = Fenetre(
             self.racine,
             reglages,
-            self.systeme.zone_de_travail(),
+            zone,
+            version,
             pause=self.basculer_pause,
             basculer_yeux=self.basculer_yeux,
             basculer_mains=self.basculer_mains,
             recentrer=self.recentrer,
             calibrer=self.demander_calibrage,
             quitter=self.quitter,
+            changer_reglage=self.changer_reglage,
+            enregistrer=self._enregistrer_reglages,
+            reglages_par_defaut=self.reglages_par_defaut,
+            relancer_camera=self.relancer_camera,
+            mettre_a_jour=self.maj.continuer,
+        )
+        self.bandeau = Bandeau(
+            self.racine,
+            reglages,
+            zone,
+            pause=self.basculer_pause,
+            basculer_yeux=self.basculer_yeux,
+            basculer_mains=self.basculer_mains,
+            recentrer=self.recentrer,
+            calibrer=self.demander_calibrage,
+            ouvrir=self.fenetre.ouvrir,
+            quitter=self.quitter,
             changer_vitesse=self.changer_vitesse,
             changer_vitesse_main=self.changer_vitesse_main,
             enregistrer_place=self._enregistrer_reglages,
         )
         self.racine.update()
+        self.systeme.assombrir_titre(self.racine.winfo_id())
         self.systeme.ne_jamais_activer(self.bandeau.fenetre.winfo_id())
         self._appuis, refuses = self.systeme.ecouter_raccourcis(RACCOURCIS)
         if refuses:
@@ -76,6 +105,7 @@ class Application:
 
     def lancer(self) -> None:
         self.suivi.demarrer()
+        self.maj.chercher()
         if self.calibrage is None and self.reglages.yeux_actifs:
             self.demander_calibrage()
         self.racine.after(PERIODE_MS, self._tic)
@@ -87,6 +117,12 @@ class Application:
 
     def quitter(self) -> None:
         self.racine.quit()
+
+    def _signaler_panne(self, genre, erreur, trace) -> None:
+        """Sans terminal, une erreur imprévue doit se voir."""
+        traceback.print_exception(genre, erreur, trace)
+        messagebox.showerror(TITRE, f"Une erreur imprévue arrête le programme :\n{genre.__name__} : {erreur}")
+        self.quitter()
 
     # --- Commandes -------------------------------------------------------
 
@@ -108,17 +144,50 @@ class Application:
         self._abandonner_recentrage()
         self._arreter_defilement()
         self._enregistrer_reglages()
-        self.bandeau.montrer_reglages()
+        self._montrer_reglages()
 
     def changer_vitesse(self, facteur: float) -> None:
         self.reglages.multiplier_vitesse(facteur)
         self._enregistrer_reglages()
-        self.bandeau.montrer_reglages()
+        self._montrer_reglages()
 
     def changer_vitesse_main(self, facteur: float) -> None:
         self.reglages.multiplier_vitesse_main(facteur)
         self._enregistrer_reglages()
+        self._montrer_reglages()
+
+    def changer_reglage(self, nom: str, valeur: float) -> None:
+        """Applique tout de suite un réglage de la fenêtre ; elle l'enregistre à la fin du geste."""
+        r = self.reglages
+        if nom == "vitesse_max":
+            r.multiplier_vitesse(valeur / r.vitesse_max)  # garde la vitesse minimale en proportion
+        elif nom == "vitesse_min":
+            r.vitesse_min = min(valeur, r.vitesse_max)
+        else:
+            setattr(r, nom, valeur)
+        if nom == "pas_molette":
+            self.molette.pas = valeur
+        elif nom == "camera":
+            self.relancer_camera()
+        self._montrer_reglages()
+
+    def reglages_par_defaut(self) -> None:
+        """Garde la caméra, les suivis actifs et la place du bandeau."""
+        for nom in REGLAGES_AJUSTABLES:
+            setattr(self.reglages, nom, getattr(Reglages, nom))
+        self.molette.pas = self.reglages.pas_molette
+        self._enregistrer_reglages()
+        self._montrer_reglages()
+
+    def relancer_camera(self) -> None:
+        self._abandonner_recentrage()
+        self._arreter_defilement()
+        self._regards.clear()
+        self.suivi.relancer(self.reglages.camera)
+
+    def _montrer_reglages(self) -> None:
         self.bandeau.montrer_reglages()
+        self.fenetre.montrer_reglages()
 
     def _enregistrer_reglages(self) -> None:
         self.reglages.enregistrer(self.chemin_reglages)
@@ -159,9 +228,8 @@ class Application:
         duree = min(maintenant - self._dernier_pas, 0.1)
         self._dernier_pas = maintenant
 
-        if self.suivi.erreur:
-            self.racine.withdraw()
-            messagebox.showerror("handcontrole", self.suivi.erreur)
+        if self.maj.installee:
+            self.redemarrer = True
             self.quitter()
             return
 
@@ -176,13 +244,59 @@ class Application:
             self._numero_image = numero
             self._instant_image = instant
 
-        if self._ecran is not None:
+        if nouvelle:
+            self._noter_regard(instant, mesure)
+
+        if self.suivi.erreur:
+            self._signaler_camera()
+        elif self._ecran is not None:
             self._suivre_calibrage(maintenant, mesure if nouvelle else None)
         elif self._point is not None:
             self._suivre_recentrage(maintenant, mesure if nouvelle else None)
         else:
             self._defiler(maintenant, duree, mesure, mains, nouvelle)
+        self._montrer_fenetre()
         self.racine.after(PERIODE_MS, self._tic)
+
+    def _signaler_camera(self) -> None:
+        """La fenêtre explique le problème et permet de réessayer ou de changer de caméra."""
+        if self._ecran is not None:
+            self._fermer_calibrage()
+            self.fenetre.ouvrir()
+        self._abandonner_recentrage()
+        self._arreter_defilement()
+        self._afficher("Caméra indisponible", ALERTE, None, self.en_pause)
+
+    def _afficher(self, texte: str, couleur: str, position: float | None, en_pause: bool) -> None:
+        self.bandeau.afficher(texte, couleur, position, en_pause)
+        self.fenetre.montrer_etat(texte, couleur, en_pause)
+
+    def _noter_regard(self, instant: float, mesure: Mesure | None) -> None:
+        point = self.calibrage.point_regarde(mesure) if self.calibrage is not None else None
+        if point is not None:
+            self._regards.append((instant, *point))
+        # Un clignement garde le dernier point, une absence plus longue l'efface.
+        duree = FENETRE_LISSAGE if point is not None else ABSENCE_TOLEREE
+        while self._regards and instant - self._regards[0][0] > duree:
+            self._regards.popleft()
+
+    def _montrer_fenetre(self) -> None:
+        visible = self.fenetre.visible and self._ecran is None
+        self.suivi.montrer(self.fenetre.taille_camera if visible else None)
+        if not visible:
+            return
+        self.fenetre.montrer_camera(self.suivi.lire_apercu(), self.suivi.erreur, self.pince.tenue_par)
+        point, message = None, ""
+        if not self.reglages.yeux_actifs:
+            message = "Suivi des yeux désactivé"
+        elif self.calibrage is None:
+            message = "Calibrage nécessaire"
+        elif self._regards and not self.suivi.erreur:
+            point = median(r[1] for r in self._regards), median(r[2] for r in self._regards)
+        else:
+            message = "Je ne vois pas tes yeux"
+        self.fenetre.montrer_regard(point, message)
+        self.fenetre.montrer_maj(self.maj.texte, self.maj.bouton, not self.maj.occupe, self.maj.alerte)
 
     def _executer_raccourci(self, lettre: str) -> None:
         if lettre == "Q":
@@ -203,7 +317,7 @@ class Application:
         self, maintenant: float, duree: float, mesure: Mesure | None, mains: list[Main], nouvelle: bool
     ) -> None:
         if self._numero_image == 0:
-            self.bandeau.afficher("Démarrage de la caméra...", DISCRET, None, self.en_pause)
+            self._afficher("Démarrage de la caméra...", DISCRET, None, self.en_pause)
             return
         if nouvelle:
             if self.reglages.mains_actives:
@@ -219,7 +333,7 @@ class Application:
             position = None
         if self.en_pause:
             self._deplacement = 0.0
-            self.bandeau.afficher("En pause", ALERTE, position, True)
+            self._afficher("En pause", ALERTE, position, True)
             return
 
         if self.pince.tenue:
@@ -232,7 +346,7 @@ class Application:
             texte, couleur = "Pose la souris sur ton document", ALERTE
         elif unites:
             self.systeme.defiler(unites)
-        self.bandeau.afficher(texte, couleur, position, False)
+        self._afficher(texte, couleur, position, False)
 
     def _suivre_mains(self, mains: list[Main]) -> None:
         tenait = self.pince.tenue
@@ -357,7 +471,7 @@ class Application:
     # --- Recentrage ------------------------------------------------------
 
     def _suivre_recentrage(self, maintenant: float, mesure: Mesure | None) -> None:
-        self.bandeau.afficher("Fixe le point au centre", TEXTE, None, self.en_pause)
+        self._afficher("Fixe le point au centre", TEXTE, None, self.en_pause)
         if not self._mesurer(maintenant, mesure):
             return
         if self.calibrage.recentrer(self._mesures):

@@ -26,7 +26,7 @@ def creer(racine, reglages, appels=None):
         return lambda *_: appels.append(nom) if appels is not None else None
 
     noms = (
-        "pause", "basculer_yeux", "basculer_mains", "recentrer", "calibrer", "quitter",
+        "pause", "basculer_yeux", "basculer_mains", "recentrer", "calibrer", "ouvrir", "quitter",
         "changer_vitesse", "changer_vitesse_main", "enregistrer_place",
     )
     bandeau = Bandeau(racine, reglages, ZONE, **{nom: noter(nom) for nom in noms})

@@ -3,7 +3,7 @@ setlocal
 cd /d "%~dp0"
 title handcontrole
 
-if exist ".venv\installe.txt" goto lancer
+fc /b requirements.txt ".venv\installe.txt" >nul 2>&1 && goto lancer
 
 set "PYTHON="
 py -3 -c "import sys, tkinter; sys.exit(sys.version_info < (3, 10))" >nul 2>&1 && set "PYTHON=py -3"
@@ -15,14 +15,16 @@ if not defined PYTHON (
     exit /b 1
 )
 
-echo Premiere utilisation : installation en cours, quelques minutes...
-%PYTHON% -m venv .venv || goto echec
+echo Installation en cours, quelques minutes la premiere fois...
+if not exist ".venv\Scripts\pythonw.exe" %PYTHON% -m venv .venv || goto echec
 ".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -r requirements.txt || goto echec
-echo ok> ".venv\installe.txt"
+".venv\Scripts\python.exe" -m handcontrole --preparer || goto echec
+copy /y requirements.txt ".venv\installe.txt" >nul || goto echec
 
 :lancer
 if "%~1"=="--installer-seulement" exit /b 0
-".venv\Scripts\python.exe" -m handcontrole || goto echec
+rem pythonw : pas de terminal. Cette fenetre se ferme tout de suite.
+start "" ".venv\Scripts\pythonw.exe" -m handcontrole
 exit /b 0
 
 :echec

@@ -1,7 +1,10 @@
 """Vérifie sous Windows que la molette fait vraiment bouger une fenêtre."""
 
+import os
+import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -10,10 +13,13 @@ if sys.platform != "win32":
 
 import ctypes
 import tkinter as tk
+from ctypes import wintypes
 
+from handcontrole.fenetre import TITRE
 from handcontrole.windows import SystemeWindows, user32
 
 KEYEVENTF_KEYUP = 2
+WM_CLOSE = 0x0010
 
 
 def actualiser(fenetre, duree=0.4):
@@ -81,3 +87,58 @@ def test_taille_de_la_structure_input():
     from handcontrole.windows import INPUT
 
     assert ctypes.sizeof(INPUT) == 40
+
+
+def test_l_application_s_ouvre_sans_terminal(tmp_path):
+    """Lance le vrai programme comme le fait le raccourci. Sans webcam, il doit l'expliquer et rester ouvert."""
+    racine = Path(__file__).parent.parent
+    pythonw = Path(sys.executable).with_name("pythonw.exe")
+    commande = [str(pythonw), "-m", "handcontrole"]
+    donnees = tmp_path / "handcontrole"
+    donnees.mkdir()
+    # Sans les yeux, pas de calibrage en plein écran.
+    (donnees / "reglages.json").write_text('{"version": 3, "yeux_actifs": false}')
+    environnement = {**os.environ, "APPDATA": str(tmp_path)}
+
+    def chercher_fenetre():
+        return user32.FindWindowW(None, TITRE)
+
+    processus = subprocess.Popen(commande, cwd=racine, env=environnement)
+    try:
+        fin = time.monotonic() + 60
+        while not chercher_fenetre():
+            assert processus.poll() is None, (donnees / "journal.txt").read_text("utf-8")
+            assert time.monotonic() < fin
+            time.sleep(0.2)
+        time.sleep(8)
+        assert processus.poll() is None, (donnees / "journal.txt").read_text("utf-8")
+        # La fenêtre principale, et non le bandeau.
+        cadre = wintypes.RECT()
+        user32.GetWindowRect(wintypes.HWND(chercher_fenetre()), ctypes.byref(cadre))
+        assert cadre.bottom - cadre.top > 400
+        # Un second lancement se contente de montrer la première fenêtre.
+        assert subprocess.run(commande, cwd=racine, env=environnement, timeout=30).returncode == 0
+        assert processus.poll() is None
+        user32.PostMessageW(chercher_fenetre(), WM_CLOSE, 0, 0)
+        assert processus.wait(timeout=15) == 0
+    finally:
+        processus.kill()
+    journal = (donnees / "journal.txt").read_text("utf-8")
+    assert "Traceback" not in journal, journal
+
+
+def test_le_raccourci_du_bureau_ouvre_l_application():
+    from handcontrole.installation import RACINE, outils_a_jour
+
+    assert outils_a_jour()
+    script = (
+        "$l = (New-Object -ComObject WScript.Shell).CreateShortcut("
+        "(Join-Path ([Environment]::GetFolderPath('Desktop')) 'HandControle.lnk'));"
+        "$l.TargetPath; $l.Arguments; $l.WorkingDirectory"
+    )
+    lignes = subprocess.run(
+        ["powershell", "-NoProfile", "-Command", script], capture_output=True, text=True, check=True
+    ).stdout.split("\n")
+    cible, arguments, dossier = (ligne.strip() for ligne in lignes[:3])
+    assert Path(cible).name == "pythonw.exe" and Path(cible).exists()
+    assert arguments == "-m handcontrole" and Path(dossier) == RACINE

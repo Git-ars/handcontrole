@@ -49,6 +49,8 @@ class Mesure:
     point: np.ndarray
     # Orientation de la tête, en radians : (côté, bas).
     tete: np.ndarray
+    # Centre des iris, de 0 à 1 dans l'image, pour les montrer dans la fenêtre.
+    iris: tuple[tuple[float, float], ...] = ()
 
 
 def extraire_mesure(reperes, expressions, matrice, largeur: int, hauteur: int) -> Mesure:
@@ -103,7 +105,8 @@ def extraire_mesure(reperes, expressions, matrice, largeur: int, hauteur: int) -
         (centres[0][1] + centres[1][1]) / 2 / hauteur,
         float(np.hypot(*(centres[1] - centres[0]))) / largeur,
     ])
-    return Mesure(valeurs=valeurs, fermeture=fermeture, point=cible, tete=tete)
+    centres_iris = tuple((reperes[o["iris"]].x, reperes[o["iris"]].y) for o in YEUX)
+    return Mesure(valeurs=valeurs, fermeture=fermeture, point=cible, tete=tete, iris=centres_iris)
 
 
 class Analyseur:
