@@ -8,7 +8,9 @@ import time
 import numpy as np
 
 from handcontrole.calibrage import CIBLES
+from handcontrole.mains import Main
 from handcontrole.regard import Mesure
+from handcontrole.webcam import Image
 
 
 def mesure_simulee(hauteur: float, hasard: np.random.Generator, tete: float = 0.0, fermeture=None, cote=0.5) -> Mesure:
@@ -38,28 +40,39 @@ def recolte_simulee(hasard, regarde=lambda cible: cible.y):
     ]
 
 
+def main_simulee(y: float, pince: bool = True, x: float = 600, paume: float = 100, **autres) -> Main:
+    return Main(**{"x": x, "y": y, "paume": paume, "ecart": 0.2 if pince else 0.8, "index": 0.8, **autres})
+
+
 class SuiviSimule:
-    """Remplace la webcam : `hauteur` est ce que regarde la personne simulée."""
+    """Remplace la webcam : `hauteur` est ce que regarde la personne simulée, `mains` ce qu'elle montre."""
 
     def __init__(self):
         self.erreur = None
         self.hauteur = 0.5
         self.cote = 0.5
         self.visible = True
+        self.mains = []
+        self.cherche = (True, True)
         self.fige = False
         self._hasard = np.random.default_rng(1)
         self._debut = time.monotonic()
-        self._derniere = (0, 0.0, None)
+        self._derniere = Image(0, 0.0, None, [])
 
     def demarrer(self): ...
     def arreter(self): ...
+
+    def choisir(self, yeux, mains):
+        self.cherche = (yeux, mains)
 
     def lire(self):
         maintenant = time.monotonic()
         numero = int((maintenant - self._debut) * 30) + 1
         if not self.fige and numero != self._derniere[0]:
-            mesure = mesure_simulee(self.hauteur, self._hasard, cote=self.cote) if self.visible else None
-            self._derniere = (numero, maintenant, mesure)
+            yeux, mains = self.cherche
+            visage = yeux and self.visible
+            mesure = mesure_simulee(self.hauteur, self._hasard, cote=self.cote) if visage else None
+            self._derniere = Image(numero, maintenant, mesure, list(self.mains) if mains else [])
         return self._derniere
 
 

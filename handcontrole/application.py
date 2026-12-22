@@ -10,6 +10,7 @@ from tkinter import messagebox
 from .calibrage import CIBLES, HORS_ECRAN, Calibrage, CalibrageImpossible, Cible, calibrer
 from .defilement import Defileur, Molette
 from .interface import ACTIF, ALERTE, DISCRET, TEXTE, Bandeau, EcranCalibrage, PointCentral
+from .mains import Main, Pince
 from .regard import Mesure
 from .reglages import Reglages
 
@@ -17,8 +18,10 @@ PERIODE_MS = 15
 IMAGE_PERIMEE = 0.5  # secondes sans nouvelle image avant d'arrêter de défiler
 DUREE_FIXATION = 0.9  # temps laissé aux yeux pour rejoindre le point
 DUREE_MESURE = 1.1
+# Pause des yeux après avoir lâché la page : le temps de replacer la main et de pincer encore.
+REPOS_YEUX = 1.0
 
-RACCOURCIS = "PRCQ"
+RACCOURCIS = "PYMRCQ"
 
 
 class Application:
@@ -30,10 +33,14 @@ class Application:
         self.chemin_calibrage = dossier / "calibrage.json"
         self.calibrage = Calibrage.charger(self.chemin_calibrage)
         self.defileur = Defileur(reglages)
+        self.pince = Pince(reglages)
         self.molette = Molette(reglages.pas_molette)
 
         self.en_pause = False
-        self.vitesse = 0.0
+        self.vitesse = 0.0  # voulue par les yeux
+        self._deplacement = 0.0  # voulu par la main, en unités de molette
+        self._yeux_en_repos = False
+        self._fin_pince = -REPOS_YEUX
         self._numero_image = 0
         self._instant_image = 0.0
         self._dernier_pas = time.monotonic()
@@ -51,10 +58,13 @@ class Application:
             reglages,
             self.systeme.zone_de_travail(),
             pause=self.basculer_pause,
+            basculer_yeux=self.basculer_yeux,
+            basculer_mains=self.basculer_mains,
             recentrer=self.recentrer,
             calibrer=self.demander_calibrage,
             quitter=self.quitter,
             changer_vitesse=self.changer_vitesse,
+            changer_vitesse_main=self.changer_vitesse_main,
             enregistrer_place=self._enregistrer_reglages,
         )
         self.racine.update()
@@ -66,7 +76,7 @@ class Application:
 
     def lancer(self) -> None:
         self.suivi.demarrer()
-        if self.calibrage is None:
+        if self.calibrage is None and self.reglages.yeux_actifs:
             self.demander_calibrage()
         self.racine.after(PERIODE_MS, self._tic)
         try:
@@ -84,10 +94,31 @@ class Application:
         self.en_pause = not self.en_pause
         self._arreter_defilement()
 
+    def basculer_yeux(self) -> None:
+        self.reglages.yeux_actifs = not self.reglages.yeux_actifs
+        self._appliquer_suivis()
+        if self.reglages.yeux_actifs and self.calibrage is None:
+            self.demander_calibrage()
+
+    def basculer_mains(self) -> None:
+        self.reglages.mains_actives = not self.reglages.mains_actives
+        self._appliquer_suivis()
+
+    def _appliquer_suivis(self) -> None:
+        self._abandonner_recentrage()
+        self._arreter_defilement()
+        self._enregistrer_reglages()
+        self.bandeau.montrer_reglages()
+
     def changer_vitesse(self, facteur: float) -> None:
         self.reglages.multiplier_vitesse(facteur)
         self._enregistrer_reglages()
-        self.bandeau.montrer_vitesse()
+        self.bandeau.montrer_reglages()
+
+    def changer_vitesse_main(self, facteur: float) -> None:
+        self.reglages.multiplier_vitesse_main(facteur)
+        self._enregistrer_reglages()
+        self.bandeau.montrer_reglages()
 
     def _enregistrer_reglages(self) -> None:
         self.reglages.enregistrer(self.chemin_reglages)
@@ -134,7 +165,12 @@ class Application:
             self.quitter()
             return
 
-        numero, instant, mesure = self.suivi.lire()
+        mesure_des_yeux = self._ecran is not None or self._point is not None
+        self.suivi.choisir(
+            yeux=self.reglages.yeux_actifs or mesure_des_yeux,
+            mains=self.reglages.mains_actives and not mesure_des_yeux,
+        )
+        numero, instant, mesure, mains = self.suivi.lire()
         nouvelle = numero != self._numero_image
         if nouvelle:
             self._numero_image = numero
@@ -145,7 +181,7 @@ class Application:
         elif self._point is not None:
             self._suivre_recentrage(maintenant, mesure if nouvelle else None)
         else:
-            self._defiler(maintenant, duree, mesure, nouvelle)
+            self._defiler(maintenant, duree, mesure, mains, nouvelle)
         self.racine.after(PERIODE_MS, self._tic)
 
     def _executer_raccourci(self, lettre: str) -> None:
@@ -156,54 +192,101 @@ class Application:
         elif self._ecran is None:
             if lettre == "P":
                 self.basculer_pause()
+            elif lettre == "Y":
+                self.basculer_yeux()
+            elif lettre == "M":
+                self.basculer_mains()
             elif lettre == "R":
                 self.recentrer()
 
-    def _defiler(self, maintenant: float, duree: float, mesure: Mesure | None, nouvelle: bool) -> None:
-        if self.calibrage is None:
-            self.bandeau.afficher("Calibrage nécessaire", ALERTE, None, self.en_pause)
-            return
+    def _defiler(
+        self, maintenant: float, duree: float, mesure: Mesure | None, mains: list[Main], nouvelle: bool
+    ) -> None:
         if self._numero_image == 0:
             self.bandeau.afficher("Démarrage de la caméra...", DISCRET, None, self.en_pause)
             return
         if nouvelle:
-            regard = self.calibrage.position(mesure, self.reglages.marge_ecran)
-            self.vitesse = self.defileur.mettre_a_jour(self._instant_image, regard)
+            if self.reglages.mains_actives:
+                self._suivre_mains(mains)
+            if self.reglages.yeux_actifs and self.calibrage is not None:
+                self._suivre_yeux(mesure)
         elif maintenant - self._instant_image > IMAGE_PERIMEE:
             self._arreter_defilement()
 
+        texte, couleur = self._etat()
         position = self.defileur.position
-        ailleurs = position == HORS_ECRAN
-        if ailleurs:
+        if position == HORS_ECRAN:
             position = None
         if self.en_pause:
+            self._deplacement = 0.0
             self.bandeau.afficher("En pause", ALERTE, position, True)
             return
-        if ailleurs:
-            self.bandeau.afficher("Tu regardes ailleurs", DISCRET, None, False)
-            return
-        if position is None:
-            self.bandeau.afficher("Je ne vois pas tes yeux", ALERTE, None, False)
-            return
-        if self.vitesse and not self.systeme.souris_sur_fenetre_active():
-            self.molette.avancer(0, 0)
-            self.bandeau.afficher("Pose la souris sur ton document", ALERTE, position, False)
-            return
 
-        unites = self.molette.avancer(self.vitesse, duree)
-        if unites:
-            self.systeme.defiler(unites)
-        if self.vitesse > 0:
-            self.bandeau.afficher("▼ Descend", ACTIF, position, False)
-        elif self.vitesse < 0:
-            self.bandeau.afficher("▲ Remonte", ACTIF, position, False)
+        if self.pince.tenue:
+            unites = self.molette.ajouter(self._deplacement)
         else:
-            self.bandeau.afficher("Lecture", TEXTE, position, False)
+            unites = self.molette.avancer(self.vitesse, duree)
+        self._deplacement = 0.0
+        if (self.vitesse or self.pince.tenue) and not self.systeme.souris_sur_fenetre_active():
+            self.molette.vider()
+            texte, couleur = "Pose la souris sur ton document", ALERTE
+        elif unites:
+            self.systeme.defiler(unites)
+        self.bandeau.afficher(texte, couleur, position, False)
+
+    def _suivre_mains(self, mains: list[Main]) -> None:
+        tenait = self.pince.tenue
+        # Main vers le haut (négatif) : la page monte avec elle, donc on descend dans le document.
+        sens = 1 if self.reglages.main_inversee else -1
+        self._deplacement += sens * self.pince.mettre_a_jour(self._instant_image, mains) * self.reglages.vitesse_main
+        if self.pince.tenue:
+            self._fin_pince = self._instant_image
+        if self.pince.tenue != tenait:
+            self.molette.vider()
+
+    def _suivre_yeux(self, mesure: Mesure | None) -> None:
+        # La main passe avant les yeux, sinon les deux se contrediraient.
+        self._yeux_en_repos = self._instant_image - self._fin_pince < REPOS_YEUX
+        if self._yeux_en_repos:
+            self.vitesse = 0.0
+            self.defileur.reinitialiser()
+            return
+        regard = self.calibrage.position(mesure, self.reglages.marge_ecran)
+        self.vitesse = self.defileur.mettre_a_jour(self._instant_image, regard)
+
+    def _etat(self) -> tuple[str, str]:
+        """Texte et couleur qui disent ce que fait le programme."""
+        r = self.reglages
+        if self.pince.tenue:
+            return "Page tenue : bouge la main", ACTIF
+        if not r.yeux_actifs and not r.mains_actives:
+            return "Yeux et mains désactivés", DISCRET
+        if self.pince.main_vue and (not r.yeux_actifs or self._yeux_en_repos or self.calibrage is None):
+            return "Main vue : pince pour défiler", TEXTE
+        if not r.yeux_actifs:
+            return "Montre ta main à la caméra", DISCRET
+        if self.calibrage is None:
+            return "Calibrage nécessaire", ALERTE
+        if self._yeux_en_repos:
+            return "Lecture", TEXTE
+        if self.defileur.position == HORS_ECRAN:
+            return "Tu regardes ailleurs", DISCRET
+        if self.defileur.position is None:
+            return "Je ne vois pas tes yeux", ALERTE
+        if self.vitesse > 0:
+            return "▼ Descend", ACTIF
+        if self.vitesse < 0:
+            return "▲ Remonte", ACTIF
+        return ("Lecture (main vue)" if self.pince.main_vue else "Lecture"), TEXTE
 
     def _arreter_defilement(self) -> None:
         self.vitesse = 0.0
+        self._deplacement = 0.0
+        self._yeux_en_repos = False
+        self._fin_pince = -REPOS_YEUX
         self.defileur.reinitialiser()
-        self.molette.avancer(0, 0)
+        self.pince.reinitialiser()
+        self.molette.vider()
 
     # --- Calibrage -------------------------------------------------------
 

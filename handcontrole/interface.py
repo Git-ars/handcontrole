@@ -101,17 +101,17 @@ class PointCentral:
 
 
 class Bandeau:
-    """Petite barre toujours visible : jauge du regard, état et boutons.
+    """Petite barre toujours visible : jauge du regard, état, suivis et boutons.
 
     On la déplace en la faisant glisser. Posée contre un côté de l'écran elle devient
     verticale, contre le haut ou le bas elle devient horizontale. Masquée, il n'en reste
     qu'un petit bouton pour la réafficher.
     """
 
-    TAILLE_HORIZONTALE = (430, 64)
-    TAILLE_VERTICALE = (124, 296)
+    TAILLE_HORIZONTALE = (430, 90)
+    TAILLE_VERTICALE = (124, 400)
     TAILLE_MASQUEE = (34, 30)
-    JAUGE_HAUT, JAUGE_BAS = 6, 58
+    JAUGE_HAUT, JAUGE_BAS = 6, 84
     DISTANCE_BORD = 30  # en dessous, le bandeau se colle au bord
     ECART_BORD = 6
     MOUVEMENT_MINIMAL = 5  # en dessous, un appui est un clic et non un déplacement
@@ -122,10 +122,13 @@ class Bandeau:
         reglages: Reglages,
         zone: tuple[int, int, int, int],
         pause: Callable[[], None],
+        basculer_yeux: Callable[[], None],
+        basculer_mains: Callable[[], None],
         recentrer: Callable[[], None],
         calibrer: Callable[[], None],
         quitter: Callable[[], None],
         changer_vitesse: Callable[[float], None],
+        changer_vitesse_main: Callable[[float], None],
         enregistrer_place: Callable[[], None],
     ):
         self.reglages = reglages
@@ -138,7 +141,10 @@ class Bandeau:
             ("Quitter", quitter),
         )
         self._pause = pause
-        self._changer_vitesse = changer_vitesse
+        self._suivis = (
+            ("Yeux", basculer_yeux, changer_vitesse),
+            ("Mains", basculer_mains, changer_vitesse_main),
+        )
         self._enregistrer_place = enregistrer_place
         self._saisie: tuple[int, int] | None = None
         self._affiche = ("", TEXTE, None, False)
@@ -195,22 +201,33 @@ class Bandeau:
 
         colonne = tk.Frame(self._contenu, bg=FOND)
         colonne.pack(side="left", fill="both", expand=True, padx=6, pady=(0, 6) if vertical else 6)
-        ligne = tk.Frame(colonne, bg=FOND)
-        ligne.pack(fill="x")
-        self.etat = tk.Label(ligne, bg=FOND, fg=TEXTE, font=(POLICE, 11, "bold"))
-        reglage = tk.Frame(ligne, bg=FOND)
+        self.etat = tk.Label(colonne, bg=FOND, fg=TEXTE, font=(POLICE, 11, "bold"))
         if vertical:
             # Hauteur fixe, pour que les boutons ne bougent pas quand le texte change.
             self.etat.config(height=3, wraplength=(self.TAILLE_VERTICALE[0] - 14) * e)
             self.etat.pack(fill="x")
-            reglage.pack()
         else:
-            reglage.pack(side="right")
-            self.etat.pack(side="left")
-        self._bouton(reglage, " − ", lambda: self._changer_vitesse(0.8)).pack(side="left")
-        self.vitesse = tk.Label(reglage, bg=FOND, fg=DISCRET, font=(POLICE, 10))
-        self.vitesse.pack(side="left")
-        self._bouton(reglage, " + ", lambda: self._changer_vitesse(1.25)).pack(side="left")
+            self.etat.pack(anchor="w")
+
+        # Pour chaque suivi : un bouton marche / arrêt et sa vitesse.
+        suivis = tk.Frame(colonne, bg=FOND)
+        suivis.pack(fill="x")
+        self.interrupteurs: list[tk.Label] = []
+        self.vitesses: list[tk.Label] = []
+        cadres = []
+        for nom, basculer, changer_vitesse in self._suivis:
+            suivi = tk.Frame(suivis, bg=FOND)
+            suivi.pack(**({"pady": (0, 4)} if vertical else {"side": "left", "padx": (0, 18)}))
+            interrupteur = self._bouton(suivi, nom, basculer)
+            interrupteur.config(width=9, anchor="center" if vertical else "w")
+            interrupteur.pack(side="top" if vertical else "left")
+            self._bouton(suivi, " − ", lambda f=changer_vitesse: f(0.8)).pack(side="left")
+            vitesse = tk.Label(suivi, bg=FOND, fg=DISCRET, font=(POLICE, 10), width=4)
+            vitesse.pack(side="left")
+            self._bouton(suivi, " + ", lambda f=changer_vitesse: f(1.25)).pack(side="left")
+            self.interrupteurs.append(interrupteur)
+            self.vitesses.append(vitesse)
+            cadres.append(suivi)
 
         boutons = tk.Frame(colonne, bg=FOND)
         boutons.pack(fill="x", pady=(4, 0) if vertical else 0)
@@ -220,21 +237,30 @@ class Bandeau:
         for texte, action in self._actions:
             self._bouton(boutons, texte, action).pack(**disposition)
 
-        poignees = (self._contenu, self.jauge, colonne, ligne, self.etat, reglage, self.vitesse, boutons)
+        poignees = (self._contenu, self.jauge, colonne, self.etat, suivis, *cadres, *self.vitesses, boutons)
         for poignee in poignees:
             poignee.config(cursor="fleur")
             self._rendre_deplacable(poignee)
-        self.montrer_vitesse()
+        self.montrer_reglages()
 
     def _bouton(self, parent: tk.Widget, texte: str, action: Callable[[], None]) -> tk.Label:
         bouton = tk.Label(parent, text=texte, bg=FOND, fg=ACCENT, font=(POLICE, 10), cursor="hand2")
         bouton.bind("<Button-1>", lambda _: action())
         return bouton
 
-    def montrer_vitesse(self) -> None:
-        # Dans le sens vertical, la place manque pour le mot entier.
-        titre = "" if self.reglages.bandeau_vertical else "Vitesse "
-        self.vitesse.config(text=f"{titre}{self.reglages.vitesse_max:.0f}")
+    def montrer_reglages(self) -> None:
+        """Met à jour les interrupteurs et les vitesses."""
+        r = self.reglages
+        if r.bandeau_masque:
+            return
+        etats = ((r.yeux_actifs, r.vitesse_max), (r.mains_actives, r.vitesse_main))
+        for (nom, _, _), interrupteur, etiquette, (actif, vitesse) in zip(
+            self._suivis, self.interrupteurs, self.vitesses, etats
+        ):
+            interrupteur.config(
+                text=f"{nom} : {'oui' if actif else 'non'}", fg=ACTIF if actif else DISCRET
+            )
+            etiquette.config(text=f"{vitesse:.0f}")
 
     def _y_jauge(self, position: float) -> float:
         limitee = min(max(position, HAUTEUR_CAMERA), 1.0)
@@ -316,9 +342,12 @@ class Bandeau:
             "haut": y - y0,
             "bas": y0 + h_zone - (y + hauteur),
         }
-        bord = min(distances, key=distances.get)
-        if distances[bord] <= self.DISTANCE_BORD * self.echelle:
-            vertical = bord in ("gauche", "droite")
+        proches = [b for b, d in distances.items() if d <= self.DISTANCE_BORD * self.echelle]
+        if proches:
+            # Dans un coin, garde le sens actuel.
+            cotes = ("gauche", "droite")
+            bord = min(proches, key=lambda b: ((b in cotes) != self.reglages.bandeau_vertical, distances[b]))
+            vertical = bord in cotes
             if vertical != self.reglages.bandeau_vertical:
                 self.reglages.bandeau_vertical = vertical
                 self._construire()

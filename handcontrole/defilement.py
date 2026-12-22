@@ -96,7 +96,14 @@ class Molette:
         """Renvoie le nombre d'unités à envoyer maintenant (positif = descendre)."""
         if vitesse == 0 or vitesse * self._reste < 0:
             self._reste = 0.0
-        self._reste += vitesse * duree
+        return self.ajouter(vitesse * duree)
+
+    def vider(self) -> None:
+        self._reste = 0.0
+
+    def ajouter(self, unites: float) -> int:
+        """Ajoute un déplacement et renvoie ce qu'il faut envoyer maintenant."""
+        self._reste += unites
         envois = int(self._reste / self.pas)
         self._reste -= envois * self.pas
         return envois * self.pas

@@ -25,7 +25,10 @@ def creer(racine, reglages, appels=None):
     def noter(nom):
         return lambda *_: appels.append(nom) if appels is not None else None
 
-    noms = ("pause", "recentrer", "calibrer", "quitter", "changer_vitesse", "enregistrer_place")
+    noms = (
+        "pause", "basculer_yeux", "basculer_mains", "recentrer", "calibrer", "quitter",
+        "changer_vitesse", "changer_vitesse_main", "enregistrer_place",
+    )
     bandeau = Bandeau(racine, reglages, ZONE, **{nom: noter(nom) for nom in noms})
     racine.update()
     return bandeau
@@ -62,7 +65,9 @@ def test_le_sens_suit_le_bord_et_tout_reste_visible(racine, coin, vertical):
         bord = min(x, ZONE[2] - x - largeur) if vertical else min(y, ZONE[3] - y - hauteur)
         assert bord <= 10
         # Le contenu tient dans la fenêtre, même avec le libellé le plus long.
-        bandeau.afficher("Lecture", "white", 0.5, True)
+        bandeau.reglages.vitesse_max, bandeau.reglages.vitesse_main = 3000, 6000
+        bandeau.montrer_reglages()
+        bandeau.afficher("Pose la souris sur ton document", "white", 0.5, True)
         bandeau.fenetre.update()
         assert bandeau._contenu.winfo_reqwidth() <= largeur
         assert bandeau._contenu.winfo_reqheight() <= hauteur
@@ -91,10 +96,19 @@ def test_les_boutons_marchent_dans_les_deux_sens(racine):
     for vertical in (False, True):
         appels = []
         bandeau = creer(racine, Reglages(bandeau_vertical=vertical), appels)
-        bandeau.bouton_pause.event_generate("<Button-1>")
-        bandeau.bouton_pause.event_generate("<ButtonRelease-1>")
+        for bouton in (bandeau.bouton_pause, *bandeau.interrupteurs):
+            bouton.event_generate("<Button-1>")
+            bouton.event_generate("<ButtonRelease-1>")
         racine.update()
-        assert appels == ["pause"]
+        assert appels == ["pause", "basculer_yeux", "basculer_mains"]
+
+
+def test_les_interrupteurs_montrent_ce_qui_est_actif(racine):
+    bandeau = creer(racine, Reglages(yeux_actifs=False))
+    assert [i.cget("text") for i in bandeau.interrupteurs] == ["Yeux : non", "Mains : oui"]
+    bandeau.reglages.yeux_actifs, bandeau.reglages.mains_actives = True, False
+    bandeau.montrer_reglages()
+    assert [i.cget("text") for i in bandeau.interrupteurs] == ["Yeux : oui", "Mains : non"]
 
 
 def cliquer(bouton):
