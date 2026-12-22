@@ -54,6 +54,7 @@ class Reglages:
     bandeau_x: float = 0.98
     bandeau_y: float = 1.0
     bandeau_vertical: bool = False
+    bandeau_masque: bool = False
 
     @classmethod
     def charger(cls, chemin: Path) -> Reglages:

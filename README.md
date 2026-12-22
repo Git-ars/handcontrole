@@ -29,6 +29,9 @@ Les boutons − et + du bandeau changent la vitesse, qui est retenue pour la foi
 Pour déplacer le bandeau, fais-le glisser en le tenant ailleurs que sur un bouton. Contre un côté de l'écran il
 devient vertical, contre le haut ou le bas il devient horizontal. Sa place est retenue.
 
+**Masquer** réduit le bandeau à un petit bouton ☰, qui se déplace aussi. Clique dessus pour tout réafficher. Sa couleur
+indique l'état : vert quand ça défile, orange en pause ou quand quelque chose empêche de défiler.
+
 La jauge du bandeau montre où le programme pense que tu regardes. Les deux traits sont les limites des zones.
 
 ## Régler

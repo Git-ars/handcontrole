@@ -39,7 +39,7 @@ def cadre(bandeau):
 
 def glisser(bandeau, x, y):
     """Tient le bandeau par son texte et amène son coin en (x, y)."""
-    poignee = bandeau.etat
+    poignee = bandeau.bouton_montrer if bandeau.reglages.bandeau_masque else bandeau.etat
     gauche, haut, _, _ = cadre(bandeau)
     prise = (poignee.winfo_rootx() + 3, poignee.winfo_rooty() + 3)
     arrivee = (prise[0] + x - gauche, prise[1] + y - haut)
@@ -61,7 +61,9 @@ def test_le_sens_suit_le_bord_et_tout_reste_visible(racine, coin, vertical):
         assert 0 <= x <= ZONE[2] - largeur and 0 <= y <= ZONE[3] - hauteur
         bord = min(x, ZONE[2] - x - largeur) if vertical else min(y, ZONE[3] - y - hauteur)
         assert bord <= 10
-        # Le contenu tient dans la fenêtre.
+        # Le contenu tient dans la fenêtre, même avec le libellé le plus long.
+        bandeau.afficher("Lecture", "white", 0.5, True)
+        bandeau.fenetre.update()
         assert bandeau._contenu.winfo_reqwidth() <= largeur
         assert bandeau._contenu.winfo_reqheight() <= hauteur
 
@@ -93,3 +95,43 @@ def test_les_boutons_marchent_dans_les_deux_sens(racine):
         bandeau.bouton_pause.event_generate("<ButtonRelease-1>")
         racine.update()
         assert appels == ["pause"]
+
+
+def cliquer(bouton):
+    bouton.event_generate("<Button-1>", x=3, y=3, rootx=503, rooty=503)
+    bouton.event_generate("<B1-Motion>", rootx=505, rooty=504)  # la main tremble un peu
+    bouton.event_generate("<ButtonRelease-1>", rootx=505, rooty=504)
+    bouton.winfo_toplevel().update()
+
+
+@pytest.mark.parametrize("vertical, x", [(False, 0.98), (True, 1.0), (True, 0.0)])
+def test_masquer_puis_reafficher(racine, vertical, x):
+    appels = []
+    bandeau = creer(racine, Reglages(bandeau_vertical=vertical, bandeau_x=x), appels)
+    avant = cadre(bandeau)
+
+    bandeau.masquer(True)
+    gauche, _, largeur, hauteur = cadre(bandeau)
+    assert max(largeur, hauteur) < 80
+    assert bandeau._contenu.winfo_reqwidth() <= largeur
+    assert bandeau._contenu.winfo_reqheight() <= hauteur
+    if vertical:  # reste collé au même bord
+        assert min(gauche, ZONE[2] - gauche - largeur) <= 10
+    # L'application continue de mettre à jour l'état et la vitesse sans erreur.
+    bandeau.afficher("▼ Descend", "green", 0.9, False)
+
+    cliquer(bandeau.bouton_montrer)
+    assert cadre(bandeau) == pytest.approx(avant, abs=1)
+    assert bandeau.etat.cget("text") == "▼ Descend"
+    assert appels == ["enregistrer_place"] * 2
+
+
+def test_glisser_le_petit_bouton_le_deplace_sans_reafficher(racine):
+    bandeau = creer(racine, Reglages(bandeau_masque=True))
+    glisser(bandeau, 0, 300)
+    assert bandeau.reglages.bandeau_masque
+    assert cadre(bandeau)[0] <= 10
+    # Il se rouvre dans le sens du bord où on l'a posé.
+    cliquer(bandeau.bouton_montrer)
+    _, _, largeur, hauteur = cadre(bandeau)
+    assert hauteur > largeur

@@ -104,14 +104,17 @@ class Bandeau:
     """Petite barre toujours visible : jauge du regard, état et boutons.
 
     On la déplace en la faisant glisser. Posée contre un côté de l'écran elle devient
-    verticale, contre le haut ou le bas elle devient horizontale.
+    verticale, contre le haut ou le bas elle devient horizontale. Masquée, il n'en reste
+    qu'un petit bouton pour la réafficher.
     """
 
-    TAILLE_HORIZONTALE = (390, 64)
+    TAILLE_HORIZONTALE = (430, 64)
     TAILLE_VERTICALE = (124, 296)
+    TAILLE_MASQUEE = (34, 30)
     JAUGE_HAUT, JAUGE_BAS = 6, 58
     DISTANCE_BORD = 30  # en dessous, le bandeau se colle au bord
     ECART_BORD = 6
+    MOUVEMENT_MINIMAL = 5  # en dessous, un appui est un clic et non un déplacement
 
     def __init__(
         self,
@@ -128,7 +131,12 @@ class Bandeau:
         self.reglages = reglages
         self.zone = zone  # partie de l'écran sans la barre des tâches : x, y, largeur, hauteur
         self.echelle = echelle(racine)
-        self._actions = (("Recentrer", recentrer), ("Calibrer", calibrer), ("Quitter", quitter))
+        self._actions = (
+            ("Recentrer", recentrer),
+            ("Calibrer", calibrer),
+            ("Masquer", lambda: self.masquer(True)),
+            ("Quitter", quitter),
+        )
         self._pause = pause
         self._changer_vitesse = changer_vitesse
         self._enregistrer_place = enregistrer_place
@@ -140,27 +148,41 @@ class Bandeau:
         self.fenetre.attributes("-topmost", True)
         self._contenu: tk.Frame | None = None
         self._construire()
-        largeur, hauteur = self._taille()
-        x0, y0, l_zone, h_zone = zone
-        self._placer(
-            x0 + reglages.bandeau_x * (l_zone - largeur), y0 + reglages.bandeau_y * (h_zone - hauteur)
-        )
+        self._replacer()
 
     # --- Contenu ---------------------------------------------------------
 
     def _taille(self) -> tuple[int, int]:
-        taille = self.TAILLE_VERTICALE if self.reglages.bandeau_vertical else self.TAILLE_HORIZONTALE
+        if self.reglages.bandeau_masque:
+            taille = self.TAILLE_MASQUEE
+        elif self.reglages.bandeau_vertical:
+            taille = self.TAILLE_VERTICALE
+        else:
+            taille = self.TAILLE_HORIZONTALE
         return round(taille[0] * self.echelle), round(taille[1] * self.echelle)
 
     def _construire(self) -> None:
         """Crée le contenu dans le sens voulu, à la place de l'ancien."""
         if self._contenu is not None:
             self._contenu.destroy()
-        vertical = self.reglages.bandeau_vertical
-        e = self.echelle
         self._contenu = tk.Frame(self.fenetre, bg=FOND)
         self._contenu.pack(fill="both", expand=True)
+        if self.reglages.bandeau_masque:
+            self._construire_masque()
+        else:
+            self._construire_complet()
+        self.afficher(*self._affiche)
 
+    def _construire_masque(self) -> None:
+        self.bouton_montrer = tk.Label(
+            self._contenu, text="☰", bg=FOND, fg=ACCENT, font=(POLICE, 12), cursor="hand2"
+        )
+        self.bouton_montrer.pack(fill="both", expand=True)
+        self._rendre_deplacable(self.bouton_montrer, clic=lambda: self.masquer(False))
+
+    def _construire_complet(self) -> None:
+        vertical = self.reglages.bandeau_vertical
+        e = self.echelle
         self.jauge = tk.Canvas(
             self._contenu, width=26 * e, height=self.TAILLE_HORIZONTALE[1] * e, bg=FOND, highlightthickness=0
         )
@@ -201,11 +223,8 @@ class Bandeau:
         poignees = (self._contenu, self.jauge, colonne, ligne, self.etat, reglage, self.vitesse, boutons)
         for poignee in poignees:
             poignee.config(cursor="fleur")
-            poignee.bind("<Button-1>", self._saisir)
-            poignee.bind("<B1-Motion>", self._glisser)
-            poignee.bind("<ButtonRelease-1>", self._lacher)
+            self._rendre_deplacable(poignee)
         self.montrer_vitesse()
-        self.afficher(*self._affiche)
 
     def _bouton(self, parent: tk.Widget, texte: str, action: Callable[[], None]) -> tk.Label:
         bouton = tk.Label(parent, text=texte, bg=FOND, fg=ACCENT, font=(POLICE, 10), cursor="hand2")
@@ -224,6 +243,10 @@ class Bandeau:
 
     def afficher(self, texte: str, couleur: str, position: float | None, en_pause: bool) -> None:
         self._affiche = (texte, couleur, position, en_pause)
+        if self.reglages.bandeau_masque:
+            # La couleur suffit à dire si le défilement marche, attend ou est en pause.
+            self.bouton_montrer.config(fg=couleur)
+            return
         self.etat.config(text=texte, fg=couleur)
         self.bouton_pause.config(text="Reprendre" if en_pause else "Pause")
         if position is None:
@@ -233,23 +256,51 @@ class Bandeau:
             self.jauge.coords(self.curseur, 8 * e, y - 5 * e, 18 * e, y + 5 * e)
             self.jauge.itemconfig(self.curseur, state="normal")
 
+    def masquer(self, masque: bool) -> None:
+        # Plus tard : on détruit le bouton dont on traite le clic.
+        self.fenetre.after_idle(lambda: self._appliquer_masque(masque))
+
+    def _appliquer_masque(self, masque: bool) -> None:
+        if masque == self.reglages.bandeau_masque:
+            return
+        self.reglages.bandeau_masque = masque
+        self._construire()
+        self._replacer()
+        self._enregistrer_place()
+
     # --- Déplacement -----------------------------------------------------
+
+    def _rendre_deplacable(self, poignee: tk.Widget, clic: Callable[[], None] | None = None) -> None:
+        poignee.bind("<Button-1>", self._saisir)
+        poignee.bind("<B1-Motion>", self._glisser)
+        poignee.bind("<ButtonRelease-1>", lambda evenement: self._lacher(evenement, clic))
 
     def _saisir(self, evenement: tk.Event) -> None:
         self._saisie = (
             evenement.x_root - self.fenetre.winfo_x(), evenement.y_root - self.fenetre.winfo_y()
         )
+        self._appui = (evenement.x_root, evenement.y_root)
+        self._deplace = False
 
     def _glisser(self, evenement: tk.Event) -> None:
-        if self._saisie is not None:
+        if self._saisie is None:
+            return
+        parcours = max(abs(evenement.x_root - self._appui[0]), abs(evenement.y_root - self._appui[1]))
+        if parcours >= self.MOUVEMENT_MINIMAL * self.echelle:
+            self._deplace = True
+        if self._deplace:
             dx, dy = self._saisie
             self.fenetre.geometry(f"+{evenement.x_root - dx}+{evenement.y_root - dy}")
 
-    def _lacher(self, evenement: tk.Event) -> None:
+    def _lacher(self, evenement: tk.Event, clic: Callable[[], None] | None) -> None:
         if self._saisie is None:
             return
         dx, dy = self._saisie
         self._saisie = None
+        if not self._deplace:
+            if clic is not None:
+                clic()
+            return
         x, y = evenement.x_root - dx, evenement.y_root - dy
         souris = (evenement.x_root, evenement.y_root)
         # Plus tard : _poser peut détruire le widget dont on traite l'événement.
@@ -283,6 +334,15 @@ class Bandeau:
                 y = y0 + h_zone
         self._placer(x, y)
         self._enregistrer_place()
+
+    def _replacer(self) -> None:
+        """Remet le bandeau à sa place retenue, avec sa taille actuelle."""
+        largeur, hauteur = self._taille()
+        x0, y0, l_zone, h_zone = self.zone
+        self._placer(
+            x0 + self.reglages.bandeau_x * (l_zone - largeur),
+            y0 + self.reglages.bandeau_y * (h_zone - hauteur),
+        )
 
     def _placer(self, x: float, y: float) -> None:
         """Place le bandeau en le gardant entier à l'écran, et retient sa position."""
