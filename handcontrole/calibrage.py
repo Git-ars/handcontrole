@@ -86,6 +86,12 @@ class Calibrage:
         hauteur = self._hauteur(mesure)
         return HORS_ECRAN if self._est_dehors(mesure, hauteur, marge) else hauteur
 
+    def point_regarde(self, mesure: Mesure | None) -> tuple[float, float] | None:
+        """Point regardé (côté, hauteur), de 0 à 1 sur l'écran et au-delà en dehors."""
+        if mesure is None or mesure.fermeture > self.seuil_yeux_fermes:
+            return None
+        return float(self._cote(mesure.point[0])), self._hauteur(mesure)
+
     def _est_dehors(self, mesure: Mesure, hauteur: float, marge: float) -> bool:
         if hauteur > 1 + marge:
             return True

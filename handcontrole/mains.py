@@ -44,6 +44,8 @@ class Main:
     paume: float  # longueur de la paume, en pixels
     ecart: float  # distance entre le pouce et l'index, en paumes
     index: float  # distance du bout de l'index à sa base, en paumes
+    # Les 21 repères, de 0 à 1 dans l'image, pour les montrer dans la fenêtre.
+    points: tuple[tuple[float, float], ...] = ()
 
 
 def extraire_main(reperes, reperes_monde, largeur: int, hauteur: int) -> Main:
@@ -69,6 +71,7 @@ def extraire_main(reperes, reperes_monde, largeur: int, hauteur: int) -> Main:
         # en trois dimensions doit confirmer.
         ecart=max(distance(image, POUCE, INDEX) / paume, distance(monde, POUCE, INDEX) / paume_monde),
         index=distance(monde, INDEX, BASE_INDEX) / paume_monde,
+        points=tuple((p.x, p.y) for p in reperes),
     )
 
 
@@ -83,6 +86,10 @@ class Pince:
         self.main_vue = False
         self._debut: float | None = None  # début d'un pincement pas encore confirmé
         self._lacher()
+
+    def tenue_par(self, mains: list[Main]) -> Main | None:
+        """Parmi les mains d'une image récente, celle qui tient la page."""
+        return min(mains, key=self._distance, default=None) if self.tenue else None
 
     @property
     def tenue(self) -> bool:

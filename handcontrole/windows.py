@@ -19,6 +19,10 @@ INPUT_MOUSE = 0
 MOUSEEVENTF_WHEEL = 0x0800
 MOD_ALT, MOD_CONTROL, MOD_NOREPEAT = 0x1, 0x2, 0x4000
 WM_HOTKEY, WM_QUIT = 0x0312, 0x0012
+ERROR_ALREADY_EXISTS = 183
+SW_RESTORE = 9
+MB_ICONERROR = 0x10
+DWMWA_USE_IMMERSIVE_DARK_MODE = 20
 
 ULONG_PTR = ctypes.c_size_t
 
@@ -54,6 +58,36 @@ user32.RegisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.UINT, wi
 user32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
 user32.PostThreadMessageW.argtypes = [wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 
+user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+user32.FindWindowW.restype = wintypes.HWND
+user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
+kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+kernel32.CreateMutexW.restype = wintypes.HANDLE
+kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+
+class InstanceUnique:
+    """Empêche d'ouvrir deux fois l'application : elles se disputeraient la webcam."""
+
+    def __init__(self) -> None:
+        self._verrou = kernel32.CreateMutexW(None, False, "handcontrole-ouvert")
+        self.deja_lancee = ctypes.get_last_error() == ERROR_ALREADY_EXISTS
+
+    def montrer_l_autre(self, titre: str) -> None:
+        fenetre = user32.FindWindowW(None, titre)
+        if fenetre:
+            user32.ShowWindow(fenetre, SW_RESTORE)
+            user32.SetForegroundWindow(fenetre)
+
+    def liberer(self) -> None:
+        kernel32.CloseHandle(self._verrou)
+
+
+def montrer_erreur(titre: str, texte: str) -> None:
+    user32.MessageBoxW(None, texte, titre, MB_ICONERROR)
+
 
 class SystemeWindows:
     """Ce dont l'application a besoin du système."""
@@ -64,6 +98,16 @@ class SystemeWindows:
     def preparer(self) -> None:
         """Demande les vraies dimensions de l'écran, sans mise à l'échelle."""
         ctypes.WinDLL("shcore").SetProcessDpiAwareness(1)
+        # Sans cela, la barre des tâches montre l'icône de Python.
+        ctypes.WinDLL("shell32").SetCurrentProcessExplicitAppUserModelID("handcontrole")
+
+    def assombrir_titre(self, identifiant: int) -> None:
+        """Barre de titre sombre, comme le reste. Sans effet sur un Windows trop ancien."""
+        oui = ctypes.c_int(1)
+        ctypes.WinDLL("dwmapi").DwmSetWindowAttribute(
+            wintypes.HWND(user32.GetAncestor(identifiant, GA_ROOT)),
+            DWMWA_USE_IMMERSIVE_DARK_MODE, ctypes.byref(oui), ctypes.sizeof(oui),
+        )
 
     def defiler(self, unites: int) -> None:
         """Tourne la molette ; positif = descendre."""

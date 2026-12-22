@@ -23,8 +23,28 @@ attendent une seconde après que tu as lâché la page.
 
 1. Installe [Python](https://www.python.org/downloads/) 3.10 ou plus récent si tu ne l'as pas.
 2. Double-clique sur `lancer.bat`. La première fois, il télécharge ce qu'il faut (quelques minutes).
-3. Suis le calibrage : fixe chaque point, cela prend environ 25 secondes. Il est gardé pour les fois suivantes.
-4. Ouvre ton document, clique dedans et laisse la souris posée dessus, n'importe où.
+3. L'application s'ouvre, et un raccourci **HandControle** apparaît sur le Bureau : utilise-le les fois suivantes.
+4. Suis le calibrage : fixe chaque point, cela prend environ 25 secondes. Il est gardé pour les fois suivantes.
+5. Ouvre ton document, clique dedans et laisse la souris posée dessus, n'importe où.
+
+## La fenêtre
+
+- **Ce que voit la caméra** : l'image en miroir, avec tes iris cerclés et le squelette de tes mains. Le trait entre le
+  pouce et l'index devient vert quand le programme pense que tu pinces, et toute la main quand tu tiens la page.
+- **Où le programme pense que tu regardes** : un petit écran avec les zones qui font défiler. Les pointillés sont la
+  limite au-delà de laquelle tu regardes ailleurs. Le côté gauche ou droit est moins précis que la hauteur.
+- **Les réglages** agissent tout de suite et sont retenus. « Réglages par défaut » les remet comme au départ, sans toucher
+  au calibrage.
+
+Tu peux réduire la fenêtre pendant que tu lis, le défilement continue. La fermer quitte le programme.
+
+## Mettre à jour
+
+L'application cherche une nouvelle version sur GitHub à chaque lancement et l'affiche en bas de la fenêtre. Rien ne
+s'installe sans cliquer sur « Installer et redémarrer ». Les réglages et le calibrage sont gardés.
+
+Pour publier une version : changer `__version__` dans `handcontrole/__init__.py` sur la branche par défaut. Si les tests
+passent, GitHub la publie tout seul.
 
 ## Commandes
 
@@ -35,6 +55,7 @@ attendent une seconde après que tu as lâché la page.
 | Ctrl+Alt+M | Mains : oui / non | Active ou désactive le suivi des mains |
 | Ctrl+Alt+R | Recentrer | Corrige un petit décalage (fixe le point au centre) |
 | Ctrl+Alt+C | Calibrer | Refait le calibrage, si tu changes de place ou d'éclairage |
+| | Réglages | Affiche la fenêtre |
 | Ctrl+Alt+Q | Quitter | Ferme le programme |
 
 Les boutons − et + du bandeau changent la vitesse des yeux et celle des mains. Tous ces choix sont retenus pour la fois
@@ -50,21 +71,22 @@ La jauge du bandeau montre où le programme pense que tu regardes. Les deux trai
 
 ## Régler
 
-Le fichier `%APPDATA%\handcontrole\reglages.json` est lu au démarrage. Les hauteurs vont de 0 (haut de l'écran) à 1 (bas).
-
 | Problème | Réglage à changer |
 |---|---|
-| Descend trop tôt pendant la lecture | augmenter `seuil_bas` (0.60) ou `delai_bas` (0.4 s) |
-| Ne descend pas assez facilement | baisser `seuil_bas` |
-| Remonte tout seul | baisser `seuil_haut` (0.12) |
-| Défile encore quand tu regardes ailleurs | baisser `marge_ecran` (0.15) |
-| Affiche « Tu regardes ailleurs » à tort | recentrer, sinon augmenter `marge_ecran` |
-| Trop rapide ou trop lent | boutons − et + du bandeau. Pour les yeux, `vitesse_max` (250) et `vitesse_min` (15, au bord de la zone) |
-| La page part dans le mauvais sens avec la main | `main_inversee` à `true` |
-| Le pincement n'est pas reconnu | augmenter `seuil_pince` (0.35) |
-| La page est attrapée sans pincer | baisser `seuil_pince` |
-| Un logiciel ne défile pas | `pas_molette` à 120 |
-| Mauvaise webcam | `camera` à 1, 2... |
+| Descend trop tôt pendant la lecture | augmenter « Descendre quand je regarde sous » ou l'attente |
+| Ne descend pas assez facilement | baisser « Descendre quand je regarde sous » |
+| Remonte tout seul | baisser « Remonter quand je regarde au-dessus de » |
+| Défile encore quand tu regardes ailleurs | baisser « Tolérance autour de l'écran » |
+| Affiche « Tu regardes ailleurs » à tort | recentrer, sinon augmenter la tolérance |
+| Trop rapide ou trop lent | « Vitesse », ou − et + du bandeau |
+| La page part dans le mauvais sens avec la main | « Inverser le sens de la main » |
+| Le pincement n'est pas reconnu | augmenter « Écart des doigts pour pincer » |
+| La page est attrapée sans pincer | baisser « Écart des doigts pour pincer » |
+| Un logiciel ne défile pas | « Défiler par crans » |
+| Mauvaise webcam | « Caméra » |
+
+Les choix sont dans `%APPDATA%\handcontrole\reglages.json`. En cas de problème, `journal.txt`, à côté, contient les erreurs
+du dernier lancement.
 
 ## Limites
 
@@ -75,8 +97,8 @@ Le fichier `%APPDATA%\handcontrole\reglages.json` est lu au démarrage. Les haut
 
 ## Vie privée
 
-Les images sont analysées sur le PC, jamais enregistrées ni envoyées. Internet sert seulement à l'installation
-et au téléchargement des modèles de détection de Google au premier lancement. MediaPipe est figé en version 0.10.33,
+Les images sont analysées sur le PC, jamais enregistrées ni envoyées. Internet sert à l'installation, au
+téléchargement des modèles de détection de Google et à la recherche de mises à jour sur GitHub. MediaPipe est figé en version 0.10.33,
 car des versions plus récentes envoient des statistiques d'usage à Google.
 
 ## Tests

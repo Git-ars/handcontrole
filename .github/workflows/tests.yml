@@ -17,3 +17,26 @@ jobs:
         run: call lancer.bat --installer-seulement
       - run: .venv\Scripts\python -m pip install -r requirements-dev.txt
       - run: .venv\Scripts\python -m pytest -v
+
+  # Une nouvelle valeur de __version__ sur la branche par défaut publie une version,
+  # que l'application propose ensuite d'installer.
+  publier:
+    needs: windows
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publier si la version est nouvelle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' handcontrole/__init__.py)
+          test -n "$version"
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "La version $version est déjà publiée."
+            exit 0
+          fi
+          git archive --prefix=handcontrole/ -o handcontrole.zip HEAD
+          gh release create "v$version" handcontrole.zip --target "$GITHUB_SHA" --title "Version $version" --generate-notes

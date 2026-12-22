@@ -9,6 +9,7 @@ from simulation import SuiviSimule, SystemeSimule, main_simulee
 from handcontrole import application
 from handcontrole.application import Application
 from handcontrole.calibrage import CIBLES
+from handcontrole.maj import MisesAJour
 from handcontrole.reglages import Reglages
 
 
@@ -17,7 +18,7 @@ def appli(tmp_path, monkeypatch):
     monkeypatch.setattr(application, "DUREE_FIXATION", 0.1)
     monkeypatch.setattr(application, "DUREE_MESURE", 0.4)
     try:
-        appli = Application(SuiviSimule(), SystemeSimule(), Reglages(), tmp_path)
+        appli = Application(SuiviSimule(), SystemeSimule(), Reglages(), tmp_path, MisesAJour("1.0.0", tmp_path), "1.0.0")
     except tkinter.TclError as erreur:
         pytest.skip(f"pas d'écran : {erreur}")
     appli.racine.after(0, appli._tic)
@@ -200,3 +201,97 @@ def test_activer_les_yeux_sans_calibrage_le_demande(appli):
     assert appli._ecran is not None
     avancer(appli, 0.1)
     assert appli.suivi.cherche == (True, False)
+
+
+def tirer(appli, nom, fraction):
+    """Amène un curseur de la fenêtre à cette fraction de sa longueur."""
+    appli.racine.update()
+    toile = appli.fenetre.curseurs[nom].toile
+    x = round(6 + fraction * (toile.winfo_width() - 12))
+    toile.event_generate("<Button-1>", x=x, y=5)
+    toile.event_generate("<B1-Motion>", x=x, y=5)
+    toile.event_generate("<ButtonRelease-1>", x=x, y=5)
+    appli.racine.update()
+
+
+def test_les_curseurs_changent_le_comportement_et_sont_retenus(appli):
+    calibrer(appli)
+    envois = appli.systeme.envois
+    appli.suivi.hauteur = 0.75
+    avancer(appli, 1.5)
+    assert envois and min(envois) > 0
+
+    # Zone du bas repoussée tout en bas : le même regard ne fait plus descendre.
+    tirer(appli, "seuil_bas", 1)
+    avancer(appli, 0.6)
+    envois.clear()
+    avancer(appli, 0.8)
+    assert envois == []
+
+    tirer(appli, "vitesse_min", 0.9)
+    assert appli.reglages.vitesse_min == appli.reglages.vitesse_max
+    tirer(appli, "vitesse_max", 0.2)
+    tirer(appli, "seuil_pince", 0.5)
+    appli.fenetre.case_crans.invoke()
+    assert appli.molette.pas == 120
+    relus = Reglages.charger(appli.chemin_reglages)
+    assert relus == appli.reglages
+    assert relus.seuil_bas == pytest.approx(0.95) and relus.vitesse_max < 100
+    assert appli.bandeau.vitesses[0].cget("text") == f"{relus.vitesse_max:.0f}"
+
+    appli.reglages.camera, appli.reglages.bandeau_x = 2, 0.3
+    appli.reglages_par_defaut()
+    assert appli.reglages == Reglages(
+        camera=2, bandeau_x=0.3, bandeau_y=appli.reglages.bandeau_y
+    )
+    assert appli.molette.pas == 30
+
+
+def test_la_fenetre_montre_le_point_regarde(appli):
+    calibrer(appli)
+    montres = []
+    appli.fenetre.montrer_regard = lambda point, message: montres.append((point, message))
+    appli.suivi.hauteur, appli.suivi.cote = 0.8, 0.2
+    avancer(appli, 1)
+    (cote, hauteur), message = montres[-1]
+    assert hauteur == pytest.approx(0.8, abs=0.12) and cote == pytest.approx(0.2, abs=0.15) and not message
+    # En pause aussi, pour pouvoir régler tranquillement.
+    appli.basculer_pause()
+    appli.suivi.hauteur = 0.2
+    avancer(appli, 1)
+    assert montres[-1][0][1] == pytest.approx(0.2, abs=0.12)
+    appli.suivi.visible = False
+    avancer(appli, 0.8)
+    assert montres[-1] == (None, "Je ne vois pas tes yeux")
+
+
+def test_une_camera_en_panne_se_relance_depuis_la_fenetre(appli):
+    appli.demander_calibrage()
+    avancer(appli, 0.2)
+    appli.suivi.erreur = "La webcam ne s'ouvre pas."
+    avancer(appli, 0.2)
+    assert appli._ecran is None
+    assert appli.fenetre.etat.cget("text") == "Caméra indisponible"
+    appli.fenetre.bouton_reessayer.invoke()
+    appli.fenetre._changer_camera(1)
+    assert appli.suivi.relances == [0, 1]
+    avancer(appli, 0.2)
+    assert appli.fenetre.etat.cget("text") != "Caméra indisponible"
+
+
+def test_reduite_la_fenetre_ne_demande_plus_d_image(appli):
+    avancer(appli, 0.1)
+    assert appli.suivi.taille_apercu == appli.fenetre.taille_camera
+    appli.racine.withdraw()
+    avancer(appli, 0.1)
+    assert appli.suivi.taille_apercu is None
+    appli.fenetre.ouvrir()
+    avancer(appli, 0.2)
+    assert appli.suivi.taille_apercu is not None
+
+
+def test_une_mise_a_jour_installee_redemarre(appli):
+    appli.maj.installee = True
+    appli.racine.after(3000, appli.racine.quit)
+    appli.racine.mainloop()
+    assert appli.redemarrer

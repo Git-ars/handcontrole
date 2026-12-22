@@ -85,6 +85,7 @@ class PointCentral:
 
     def __init__(self, racine: tk.Tk):
         self.fenetre = tk.Toplevel(racine, bg=FOND)
+        self.fenetre.title("Recentrage")
         self.fenetre.overrideredirect(True)
         self.fenetre.attributes("-topmost", True)
         t = round(self.TAILLE * echelle(racine))
@@ -108,8 +109,8 @@ class Bandeau:
     qu'un petit bouton pour la réafficher.
     """
 
-    TAILLE_HORIZONTALE = (430, 90)
-    TAILLE_VERTICALE = (124, 400)
+    TAILLE_HORIZONTALE = (490, 90)
+    TAILLE_VERTICALE = (124, 424)
     TAILLE_MASQUEE = (34, 30)
     JAUGE_HAUT, JAUGE_BAS = 6, 84
     DISTANCE_BORD = 30  # en dessous, le bandeau se colle au bord
@@ -126,6 +127,7 @@ class Bandeau:
         basculer_mains: Callable[[], None],
         recentrer: Callable[[], None],
         calibrer: Callable[[], None],
+        ouvrir: Callable[[], None],
         quitter: Callable[[], None],
         changer_vitesse: Callable[[float], None],
         changer_vitesse_main: Callable[[float], None],
@@ -137,6 +139,7 @@ class Bandeau:
         self._actions = (
             ("Recentrer", recentrer),
             ("Calibrer", calibrer),
+            ("Réglages", ouvrir),
             ("Masquer", lambda: self.masquer(True)),
             ("Quitter", quitter),
         )
@@ -150,6 +153,8 @@ class Bandeau:
         self._affiche = ("", TEXTE, None, False)
 
         self.fenetre = tk.Toplevel(racine, bg=FOND)
+        self.fenetre.title("Bandeau")  # sinon il porte le même nom que la fenêtre principale
+        self.fenetre.protocol("WM_DELETE_WINDOW", quitter)
         self.fenetre.overrideredirect(True)
         self.fenetre.attributes("-topmost", True)
         self._contenu: tk.Frame | None = None
@@ -194,9 +199,7 @@ class Bandeau:
         )
         self.jauge.pack(side="top" if vertical else "left", padx=0 if vertical else (6, 0))
         self.jauge.create_line(13 * e, self.JAUGE_HAUT * e, 13 * e, self.JAUGE_BAS * e, fill=DISCRET, width=2)
-        for seuil in (self.reglages.seuil_haut, self.reglages.seuil_bas):
-            trait = self._y_jauge(seuil)
-            self.jauge.create_line(6 * e, trait, 20 * e, trait, fill=DISCRET)
+        self.traits = [self.jauge.create_line(0, 0, 0, 0, fill=DISCRET) for _ in range(2)]
         self.curseur = self.jauge.create_oval(0, 0, 0, 0, fill=ACCENT, width=0, state="hidden")
 
         colonne = tk.Frame(self._contenu, bg=FOND)
@@ -249,7 +252,7 @@ class Bandeau:
         return bouton
 
     def montrer_reglages(self) -> None:
-        """Met à jour les interrupteurs et les vitesses."""
+        """Met à jour les interrupteurs, les vitesses et les limites des zones."""
         r = self.reglages
         if r.bandeau_masque:
             return
@@ -261,6 +264,9 @@ class Bandeau:
                 text=f"{nom} : {'oui' if actif else 'non'}", fg=ACTIF if actif else DISCRET
             )
             etiquette.config(text=f"{vitesse:.0f}")
+        for trait, seuil in zip(self.traits, (r.seuil_haut, r.seuil_bas)):
+            y = self._y_jauge(seuil)
+            self.jauge.coords(trait, 6 * self.echelle, y, 20 * self.echelle, y)
 
     def _y_jauge(self, position: float) -> float:
         limitee = min(max(position, HAUTEUR_CAMERA), 1.0)

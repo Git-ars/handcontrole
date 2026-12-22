@@ -59,8 +59,22 @@ class SuiviSimule:
         self._debut = time.monotonic()
         self._derniere = Image(0, 0.0, None, [])
 
+        self.apercu = None
+        self.taille_apercu = None
+        self.relances = []
+
     def demarrer(self): ...
     def arreter(self): ...
+
+    def relancer(self, camera):
+        self.relances.append(camera)
+        self.erreur = None
+
+    def montrer(self, taille):
+        self.taille_apercu = taille
+
+    def lire_apercu(self):
+        return self.apercu
 
     def choisir(self, yeux, mains):
         self.cherche = (yeux, mains)
@@ -92,6 +106,7 @@ class SystemeSimule:
         return 0, 0, 1366, 728
 
     def ne_jamais_activer(self, identifiant): ...
+    def assombrir_titre(self, identifiant): ...
     def fermer(self): ...
 
     def ecouter_raccourcis(self, lettres):
