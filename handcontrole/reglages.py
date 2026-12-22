@@ -41,6 +41,9 @@ class Reglages:
     # Taille d'un envoi. Mettre 120 si un logiciel ignore les petits mouvements.
     pas_molette: int = 30
 
+    # Dépassement toléré avant de considérer que le regard a quitté l'écran.
+    marge_ecran: float = 0.15
+
     camera: int = 0
 
     @classmethod
@@ -52,8 +55,7 @@ class Reglages:
             return reglages
         try:
             contenu = json.loads(chemin.read_text(encoding="utf-8-sig"))
-            ancien = contenu.get("version", 1) < VERSION
-            if ancien:
+            if contenu.get("version", 1) < VERSION:
                 # Garde ce que la personne a changé, met à jour le reste.
                 contenu = {n: v for n, v in contenu.items() if ANCIENS_DEFAUTS.get(n) != v}
             connus = {f.name: type(f.default) for f in fields(cls)}
@@ -63,7 +65,7 @@ class Reglages:
         reglages = cls(**valeurs)
         if reglages.pas_molette < 1:
             raise ValueError(f"pas_molette doit valoir au moins 1 dans {chemin}")
-        if ancien:
+        if len(valeurs) < len(connus):  # montre aussi les nouveaux réglages
             reglages._enregistrer(chemin)
         return reglages
 

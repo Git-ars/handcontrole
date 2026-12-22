@@ -1,5 +1,6 @@
 import pytest
 
+from handcontrole.calibrage import HORS_ECRAN
 from handcontrole.defilement import Defileur, Molette
 from handcontrole.reglages import Reglages
 
@@ -68,6 +69,14 @@ def test_s_arrete_quand_les_yeux_disparaissent(lecteur):
     assert lecteur.regarder(None, 1)[-1] == 0
     # Et le délai recommence au retour.
     assert not any(lecteur.regarder(0.9, 0.35))
+
+
+def test_s_arrete_quand_on_regarde_ailleurs(lecteur):
+    lecteur.regarder(0.9, 3)
+    vitesses = lecteur.regarder(HORS_ECRAN, 3)
+    assert not any(vitesses[8:])
+    # Le regard traverse le bas de l'écran au retour, sans rien déclencher.
+    assert not any(lecteur.regarder(0.9, 0.2) + lecteur.regarder(0.4, 1))
 
 
 def test_hesiter_autour_du_seuil_ne_hache_pas_le_defilement(lecteur):

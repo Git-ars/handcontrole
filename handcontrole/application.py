@@ -7,7 +7,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox
 
-from .calibrage import CIBLES, Calibrage, CalibrageImpossible, Cible, calibrer
+from .calibrage import CIBLES, HORS_ECRAN, Calibrage, CalibrageImpossible, Cible, calibrer
 from .defilement import Defileur, Molette
 from .interface import ACTIF, ALERTE, DISCRET, TEXTE, Bandeau, EcranCalibrage, PointCentral
 from .regard import Mesure
@@ -150,13 +150,20 @@ class Application:
             self.bandeau.afficher("Démarrage de la caméra...", DISCRET, None, self.en_pause)
             return
         if nouvelle:
-            self.vitesse = self.defileur.mettre_a_jour(self._instant_image, self.calibrage.position(mesure))
+            regard = self.calibrage.position(mesure, self.reglages.marge_ecran)
+            self.vitesse = self.defileur.mettre_a_jour(self._instant_image, regard)
         elif maintenant - self._instant_image > IMAGE_PERIMEE:
             self._arreter_defilement()
 
         position = self.defileur.position
+        ailleurs = position == HORS_ECRAN
+        if ailleurs:
+            position = None
         if self.en_pause:
             self.bandeau.afficher("En pause", ALERTE, position, True)
+            return
+        if ailleurs:
+            self.bandeau.afficher("Tu regardes ailleurs", DISCRET, None, False)
             return
         if position is None:
             self.bandeau.afficher("Je ne vois pas tes yeux", ALERTE, None, False)

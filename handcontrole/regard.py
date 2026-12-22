@@ -32,6 +32,11 @@ NOMS_MESURES = (
 # Plus petite variation jugée significative pour chaque mesure, dans le même ordre.
 ECARTS_MINIMAUX = np.array([0.02, 0.03, 0.08, 0.08, 0.08, 0.04, 0.03, 0.02])
 
+# Déplacement de l'iris rapporté à la largeur de l'œil, pour un œil tourné à 90 degrés :
+# rayon du globe (12 mm) divisé par la largeur de la fente (30 mm).
+ROTATION_OEIL = 0.4
+ANGLE_MAXIMAL = 1.2  # radians ; au-delà la tangente s'envole
+
 
 class ErreurCamera(Exception):
     """La webcam ne peut pas être utilisée."""
@@ -41,6 +46,10 @@ class ErreurCamera(Exception):
 class Mesure:
     valeurs: np.ndarray
     fermeture: float  # 0 = yeux ouverts, 1 = yeux fermés
+    # Point visé dans le plan de la webcam, en cm environ : (côté, bas).
+    point: np.ndarray
+    # Orientation de la tête, en radians : (côté, bas).
+    tete: np.ndarray
 
 
 def extraire_mesure(reperes, expressions, matrice, largeur: int, hauteur: int) -> Mesure:
@@ -49,7 +58,7 @@ def extraire_mesure(reperes, expressions, matrice, largeur: int, hauteur: int) -
     def point(indice: int) -> np.ndarray:
         return np.array([reperes[indice].x * largeur, reperes[indice].y * hauteur])
 
-    iris, ouvertures, centres = [], [], []
+    iris, iris_cote, ouvertures, centres = [], [], [], []
     for oeil in YEUX:
         gauche, droite = (point(i) for i in oeil["coins"])
         axe = droite - gauche
@@ -58,7 +67,9 @@ def extraire_mesure(reperes, expressions, matrice, largeur: int, hauteur: int) -
         bas = np.array([-axe[1], axe[0]]) / longueur
         milieu = (gauche + droite) / 2
         superieure, inferieure = (point(i) for i in oeil["paupieres"])
-        iris.append((point(oeil["iris"]) - milieu) @ bas / longueur)
+        ecart = point(oeil["iris"]) - milieu
+        iris.append(ecart @ bas / longueur)
+        iris_cote.append(ecart @ axe / longueur**2)
         ouvertures.append((inferieure - superieure) @ bas / longueur)
         centres.append(milieu)
 
@@ -67,6 +78,16 @@ def extraire_mesure(reperes, expressions, matrice, largeur: int, hauteur: int) -
     def moyenne(nom: str) -> float:
         return (scores[f"{nom}Left"] + scores[f"{nom}Right"]) / 2
 
+    # Repère de la matrice : x vers la droite de l'image, y vers le haut, z vers la webcam.
+    tete = np.array([
+        math.atan2(matrice[0][2], matrice[2][2]),
+        math.atan2(matrice[2][1], matrice[2][2]),
+    ])
+    yeux = np.arcsin(np.clip(np.array([np.mean(iris_cote), np.mean(iris)]) / ROTATION_OEIL, -1, 1))
+    direction = np.clip(tete + yeux, -ANGLE_MAXIMAL, ANGLE_MAXIMAL)
+    depart = np.array([matrice[0][3], -matrice[1][3]])
+    cible = depart + abs(matrice[2][3]) * np.tan(direction)
+
     fermeture = moyenne("eyeBlink")
     valeurs = np.array([
         np.mean(iris),
@@ -74,11 +95,11 @@ def extraire_mesure(reperes, expressions, matrice, largeur: int, hauteur: int) -
         moyenne("eyeLookDown"),
         moyenne("eyeLookUp"),
         fermeture,
-        math.atan2(matrice[2][1], matrice[2][2]),
+        tete[1],
         (centres[0][1] + centres[1][1]) / 2 / hauteur,
         float(np.hypot(*(centres[1] - centres[0]))) / largeur,
     ])
-    return Mesure(valeurs=valeurs, fermeture=fermeture)
+    return Mesure(valeurs=valeurs, fermeture=fermeture, point=cible, tete=tete)
 
 
 def obtenir_modele(dossier: Path) -> Path:

@@ -5,7 +5,8 @@ Fonctionne sous Windows avec tout logiciel qui réagit à la molette : lecteur P
 
 - **Regarde vers le bas de l'écran** : le document descend, de plus en plus vite à mesure que ton regard descend.
 - **Regarde tout en haut de l'écran** : le document remonte, le plus vite quand tu regardes la caméra.
-- **Lis normalement** partout ailleurs : rien ne bouge.
+- **Lis normalement** entre les deux : rien ne bouge.
+- **Regarde ailleurs** que l'écran : rien ne bouge non plus.
 
 ## Installer et lancer
 
@@ -34,6 +35,8 @@ Le fichier `%APPDATA%\handcontrole\reglages.json` est lu au démarrage. Les haut
 | Descend trop tôt pendant la lecture | augmenter `seuil_bas` (0.60) ou `delai_bas` (0.4 s) |
 | Ne descend pas assez facilement | baisser `seuil_bas` |
 | Remonte tout seul | baisser `seuil_haut` (0.05) |
+| Défile encore quand tu regardes ailleurs | baisser `marge_ecran` (0.15) |
+| Affiche « Tu regardes ailleurs » à tort | recentrer, sinon augmenter `marge_ecran` |
 | Trop rapide ou trop lent | `vitesse_max` (700), et `vitesse_min` (40) pour le bord de la zone |
 | Un logiciel ne défile pas | `pas_molette` à 120 |
 | Mauvaise webcam | `camera` à 1, 2... |

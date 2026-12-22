@@ -35,7 +35,8 @@ def avancer(appli, duree, chaque_fois=lambda: None):
 
 def calibrer(appli):
     def suivre_la_cible():
-        appli.suivi.hauteur = CIBLES[min(len(appli._recolte), len(CIBLES) - 1)].y
+        cible = CIBLES[min(len(appli._recolte), len(CIBLES) - 1)]
+        appli.suivi.hauteur, appli.suivi.cote = cible.y, cible.x
 
     appli.demander_calibrage()
     avancer(appli, 0.3)
@@ -50,7 +51,7 @@ def test_parcours_complet(appli):
     calibrer(appli)
     envois = appli.systeme.envois
 
-    appli.suivi.hauteur = 0.4
+    appli.suivi.hauteur, appli.suivi.cote = 0.4, 0.5
     avancer(appli, 1)
     envois.clear()
     avancer(appli, 1.5)
@@ -60,7 +61,15 @@ def test_parcours_complet(appli):
     avancer(appli, 2)
     assert envois and min(envois) > 0
 
-    appli.suivi.hauteur = -0.15
+    # Regarder à côté ou sous l'écran arrête tout.
+    for ailleurs in ((0.92, 1.7), (1.6, 0.5)):
+        appli.suivi.hauteur, appli.suivi.cote = ailleurs
+        avancer(appli, 0.6)
+        envois.clear()
+        avancer(appli, 1)
+        assert envois == []
+
+    appli.suivi.hauteur, appli.suivi.cote = -0.15, 0.5
     avancer(appli, 1)
     envois.clear()
     avancer(appli, 1.5)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import deque
 from statistics import median
 
-from .calibrage import HAUTEUR_CAMERA
+from .calibrage import HAUTEUR_CAMERA, HORS_ECRAN
 from .reglages import Reglages
 
 FENETRE_LISSAGE = 0.3  # secondes de mesures dont on prend la médiane
@@ -32,7 +32,8 @@ class Defileur:
     def mettre_a_jour(self, instant: float, position: float | None) -> float:
         """Renvoie la vitesse en unités de molette par seconde (positive = descendre).
 
-        `position` vaut None quand les yeux sont fermés ou que le visage n'est pas vu.
+        `position` vaut None quand les yeux sont fermés ou que le visage n'est pas vu,
+        et HORS_ECRAN quand le regard est ailleurs.
         """
         if position is not None:
             self._mesures.append((instant, position))
@@ -54,6 +55,8 @@ class Defileur:
         return self._vitesse(instant)
 
     def _trouver_zone(self, position: float) -> int:
+        if position == HORS_ECRAN:
+            return 0
         r = self.reglages
         seuil_bas = r.seuil_bas - (r.marge_sortie if self._zone == 1 else 0)
         seuil_haut = r.seuil_haut + (r.marge_sortie if self._zone == -1 else 0)

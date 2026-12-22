@@ -1,8 +1,14 @@
+import json
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from simulation import mesure_simulee, recolte_simulee
 
-from handcontrole.calibrage import Calibrage, CalibrageImpossible, calibrer
+from handcontrole.calibrage import HORS_ECRAN, Calibrage, CalibrageImpossible, calibrer
+from handcontrole.reglages import Reglages
+
+MARGE = Reglages().marge_ecran
 
 
 @pytest.fixture
@@ -14,7 +20,7 @@ def test_retrouve_la_hauteur_regardee(hasard):
     calibrage = calibrer(recolte_simulee(hasard))
     assert calibrage.est_fiable
     for hauteur in (-0.15, 0.2, 0.5, 0.9):
-        positions = [calibrage.position(mesure_simulee(hauteur, hasard, tete=0.02)) for _ in range(50)]
+        positions = [calibrage.position(mesure_simulee(hauteur, hasard, tete=0.02), MARGE) for _ in range(50)]
         assert abs(np.median(positions) - hauteur) < 0.08
 
 
@@ -32,16 +38,41 @@ def test_refuse_quand_le_visage_n_est_pas_vu(hasard):
 
 def test_reconnait_les_yeux_fermes_mais_pas_le_regard_en_bas(hasard):
     calibrage = calibrer(recolte_simulee(hasard))
-    assert calibrage.position(mesure_simulee(0.5, hasard, fermeture=0.9)) is None
-    assert calibrage.position(mesure_simulee(1.0, hasard)) is not None
-    assert calibrage.position(None) is None
+    assert calibrage.position(mesure_simulee(0.5, hasard, fermeture=0.9), MARGE) is None
+    assert calibrage.position(mesure_simulee(1.0, hasard), MARGE) is not None
+    assert calibrage.position(None, MARGE) is None
+
+
+def part_dehors(calibrage, hasard, **regard):
+    mesures = [mesure_simulee(hasard=hasard, **regard) for _ in range(200)]
+    return np.mean([calibrage.position(m, MARGE) == HORS_ECRAN for m in mesures])
+
+
+@pytest.mark.parametrize("cote, hauteur", [(0.5, 0.95), (0.05, 0.95), (0.95, 0.95), (0.1, 0.1), (0.5, -0.15)])
+def test_tout_l_ecran_est_dedans(hasard, cote, hauteur):
+    calibrage = calibrer(recolte_simulee(hasard))
+    assert part_dehors(calibrage, hasard, hauteur=hauteur, cote=cote) < 0.1
+
+
+@pytest.mark.parametrize("cote, hauteur", [(0.5, 1.5), (-0.6, 0.8), (1.6, 0.8)])
+def test_regarder_a_cote_est_dehors(hasard, cote, hauteur):
+    calibrage = calibrer(recolte_simulee(hasard))
+    assert part_dehors(calibrage, hasard, hauteur=hauteur, cote=cote) > 0.9
+
+
+def test_tete_tournee_est_dehors(hasard):
+    calibrage = calibrer(recolte_simulee(hasard))
+    mesure = mesure_simulee(0.8, hasard)
+    assert calibrage.position(mesure, MARGE) != HORS_ECRAN
+    for tete in ([0.5, 0], [-0.5, 0], [0, 0.5]):
+        assert calibrage.position(replace(mesure, tete=np.array(tete)), MARGE) == HORS_ECRAN
 
 
 def test_recentrer_corrige_un_decalage(hasard):
     calibrage = calibrer(recolte_simulee(hasard))
     decalees = [mesure_simulee(0.7, hasard) for _ in range(30)]
     assert calibrage.recentrer(decalees)
-    assert abs(np.median([calibrage.position(m) for m in decalees]) - 0.5) < 0.01
+    assert abs(np.median([calibrage.position(m, MARGE) for m in decalees]) - 0.5) < 0.01
     assert not calibrage.recentrer([])
 
 
@@ -50,7 +81,7 @@ def test_enregistrer_puis_charger(hasard, tmp_path):
     chemin = tmp_path / "é" / "calibrage.json"
     calibrage.enregistrer(chemin)
     mesure = mesure_simulee(0.6, hasard)
-    assert Calibrage.charger(chemin).position(mesure) == pytest.approx(calibrage.position(mesure))
+    assert Calibrage.charger(chemin).position(mesure, MARGE) == pytest.approx(calibrage.position(mesure, MARGE))
 
 
 @pytest.mark.parametrize("contenu", ["", "[]", "{}", '{"mesures": ["autre"]}'])
@@ -58,4 +89,14 @@ def test_ignore_un_fichier_abime(tmp_path, contenu):
     chemin = tmp_path / "calibrage.json"
     assert Calibrage.charger(chemin) is None
     chemin.write_text(contenu)
+    assert Calibrage.charger(chemin) is None
+
+
+def test_un_calibrage_de_l_ancienne_version_est_a_refaire(hasard, tmp_path):
+    chemin = tmp_path / "calibrage.json"
+    calibrer(recolte_simulee(hasard)).enregistrer(chemin)
+    contenu = json.loads(chemin.read_text())
+    for nom in ("pente_ecran", "origine_ecran", "tete_min", "tete_max"):
+        del contenu[nom]
+    chemin.write_text(json.dumps(contenu))
     assert Calibrage.charger(chemin) is None
