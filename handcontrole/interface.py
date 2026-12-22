@@ -101,66 +101,121 @@ class PointCentral:
 
 
 class Bandeau:
-    """Petite barre toujours visible : jauge du regard, état et boutons."""
+    """Petite barre toujours visible : jauge du regard, état et boutons.
 
-    LARGEUR, HAUTEUR = 390, 64
+    On la déplace en la faisant glisser. Posée contre un côté de l'écran elle devient
+    verticale, contre le haut ou le bas elle devient horizontale.
+    """
+
+    TAILLE_HORIZONTALE = (390, 64)
+    TAILLE_VERTICALE = (124, 296)
     JAUGE_HAUT, JAUGE_BAS = 6, 58
+    DISTANCE_BORD = 30  # en dessous, le bandeau se colle au bord
+    ECART_BORD = 6
 
     def __init__(
         self,
         racine: tk.Tk,
         reglages: Reglages,
+        zone: tuple[int, int, int, int],
         pause: Callable[[], None],
         recentrer: Callable[[], None],
         calibrer: Callable[[], None],
         quitter: Callable[[], None],
         changer_vitesse: Callable[[float], None],
+        enregistrer_place: Callable[[], None],
     ):
+        self.reglages = reglages
+        self.zone = zone  # partie de l'écran sans la barre des tâches : x, y, largeur, hauteur
+        self.echelle = echelle(racine)
+        self._actions = (("Recentrer", recentrer), ("Calibrer", calibrer), ("Quitter", quitter))
+        self._pause = pause
+        self._changer_vitesse = changer_vitesse
+        self._enregistrer_place = enregistrer_place
+        self._saisie: tuple[int, int] | None = None
+        self._affiche = ("", TEXTE, None, False)
+
         self.fenetre = tk.Toplevel(racine, bg=FOND)
         self.fenetre.overrideredirect(True)
         self.fenetre.attributes("-topmost", True)
-        self.echelle = e = echelle(racine)
-        largeur, hauteur = round(self.LARGEUR * e), round(self.HAUTEUR * e)
-        x = racine.winfo_screenwidth() - largeur - round(24 * e)
-        y = racine.winfo_screenheight() - hauteur - round(72 * e)
-        self.fenetre.geometry(f"{largeur}x{hauteur}+{x}+{y}")
+        self._contenu: tk.Frame | None = None
+        self._construire()
+        largeur, hauteur = self._taille()
+        x0, y0, l_zone, h_zone = zone
+        self._placer(
+            x0 + reglages.bandeau_x * (l_zone - largeur), y0 + reglages.bandeau_y * (h_zone - hauteur)
+        )
 
-        self.jauge = tk.Canvas(self.fenetre, width=26 * e, height=hauteur, bg=FOND, highlightthickness=0)
-        self.jauge.pack(side="left", padx=(6, 0))
+    # --- Contenu ---------------------------------------------------------
+
+    def _taille(self) -> tuple[int, int]:
+        taille = self.TAILLE_VERTICALE if self.reglages.bandeau_vertical else self.TAILLE_HORIZONTALE
+        return round(taille[0] * self.echelle), round(taille[1] * self.echelle)
+
+    def _construire(self) -> None:
+        """Crée le contenu dans le sens voulu, à la place de l'ancien."""
+        if self._contenu is not None:
+            self._contenu.destroy()
+        vertical = self.reglages.bandeau_vertical
+        e = self.echelle
+        self._contenu = tk.Frame(self.fenetre, bg=FOND)
+        self._contenu.pack(fill="both", expand=True)
+
+        self.jauge = tk.Canvas(
+            self._contenu, width=26 * e, height=self.TAILLE_HORIZONTALE[1] * e, bg=FOND, highlightthickness=0
+        )
+        self.jauge.pack(side="top" if vertical else "left", padx=0 if vertical else (6, 0))
         self.jauge.create_line(13 * e, self.JAUGE_HAUT * e, 13 * e, self.JAUGE_BAS * e, fill=DISCRET, width=2)
-        for seuil in (reglages.seuil_haut, reglages.seuil_bas):
+        for seuil in (self.reglages.seuil_haut, self.reglages.seuil_bas):
             trait = self._y_jauge(seuil)
             self.jauge.create_line(6 * e, trait, 20 * e, trait, fill=DISCRET)
         self.curseur = self.jauge.create_oval(0, 0, 0, 0, fill=ACCENT, width=0, state="hidden")
 
-        colonne = tk.Frame(self.fenetre, bg=FOND)
-        colonne.pack(side="left", fill="both", expand=True, padx=6, pady=6)
+        colonne = tk.Frame(self._contenu, bg=FOND)
+        colonne.pack(side="left", fill="both", expand=True, padx=6, pady=(0, 6) if vertical else 6)
         ligne = tk.Frame(colonne, bg=FOND)
         ligne.pack(fill="x")
+        self.etat = tk.Label(ligne, bg=FOND, fg=TEXTE, font=(POLICE, 11, "bold"))
         reglage = tk.Frame(ligne, bg=FOND)
-        reglage.pack(side="right")
-        self._bouton(reglage, " − ", lambda: changer_vitesse(0.8), espace=0)
+        if vertical:
+            # Hauteur fixe, pour que les boutons ne bougent pas quand le texte change.
+            self.etat.config(height=3, wraplength=(self.TAILLE_VERTICALE[0] - 14) * e)
+            self.etat.pack(fill="x")
+            reglage.pack()
+        else:
+            reglage.pack(side="right")
+            self.etat.pack(side="left")
+        self._bouton(reglage, " − ", lambda: self._changer_vitesse(0.8)).pack(side="left")
         self.vitesse = tk.Label(reglage, bg=FOND, fg=DISCRET, font=(POLICE, 10))
         self.vitesse.pack(side="left")
-        self._bouton(reglage, " + ", lambda: changer_vitesse(1.25), espace=0)
-        self.montrer_vitesse(reglages)
-        self.etat = tk.Label(ligne, bg=FOND, fg=TEXTE, font=(POLICE, 11, "bold"), anchor="w")
-        self.etat.pack(side="left")
-        boutons = tk.Frame(colonne, bg=FOND)
-        boutons.pack(fill="x")
-        self.bouton_pause = self._bouton(boutons, "Pause", pause)
-        self._bouton(boutons, "Recentrer", recentrer)
-        self._bouton(boutons, "Calibrer", calibrer)
-        self._bouton(boutons, "Quitter", quitter)
+        self._bouton(reglage, " + ", lambda: self._changer_vitesse(1.25)).pack(side="left")
 
-    def _bouton(self, parent: tk.Widget, texte: str, action: Callable[[], None], espace: int = 14) -> tk.Label:
+        boutons = tk.Frame(colonne, bg=FOND)
+        boutons.pack(fill="x", pady=(4, 0) if vertical else 0)
+        disposition = {"pady": 1} if vertical else {"side": "left", "padx": (0, 14)}
+        self.bouton_pause = self._bouton(boutons, "Pause", self._pause)
+        self.bouton_pause.pack(**disposition)
+        for texte, action in self._actions:
+            self._bouton(boutons, texte, action).pack(**disposition)
+
+        poignees = (self._contenu, self.jauge, colonne, ligne, self.etat, reglage, self.vitesse, boutons)
+        for poignee in poignees:
+            poignee.config(cursor="fleur")
+            poignee.bind("<Button-1>", self._saisir)
+            poignee.bind("<B1-Motion>", self._glisser)
+            poignee.bind("<ButtonRelease-1>", self._lacher)
+        self.montrer_vitesse()
+        self.afficher(*self._affiche)
+
+    def _bouton(self, parent: tk.Widget, texte: str, action: Callable[[], None]) -> tk.Label:
         bouton = tk.Label(parent, text=texte, bg=FOND, fg=ACCENT, font=(POLICE, 10), cursor="hand2")
-        bouton.pack(side="left", padx=(0, espace))
         bouton.bind("<Button-1>", lambda _: action())
         return bouton
 
-    def montrer_vitesse(self, reglages: Reglages) -> None:
-        self.vitesse.config(text=f"Vitesse {reglages.vitesse_max:.0f}")
+    def montrer_vitesse(self) -> None:
+        # Dans le sens vertical, la place manque pour le mot entier.
+        titre = "" if self.reglages.bandeau_vertical else "Vitesse "
+        self.vitesse.config(text=f"{titre}{self.reglages.vitesse_max:.0f}")
 
     def _y_jauge(self, position: float) -> float:
         limitee = min(max(position, HAUTEUR_CAMERA), 1.0)
@@ -168,6 +223,7 @@ class Bandeau:
         return (self.JAUGE_HAUT + fraction * (self.JAUGE_BAS - self.JAUGE_HAUT)) * self.echelle
 
     def afficher(self, texte: str, couleur: str, position: float | None, en_pause: bool) -> None:
+        self._affiche = (texte, couleur, position, en_pause)
         self.etat.config(text=texte, fg=couleur)
         self.bouton_pause.config(text="Reprendre" if en_pause else "Pause")
         if position is None:
@@ -176,6 +232,69 @@ class Bandeau:
             y, e = self._y_jauge(position), self.echelle
             self.jauge.coords(self.curseur, 8 * e, y - 5 * e, 18 * e, y + 5 * e)
             self.jauge.itemconfig(self.curseur, state="normal")
+
+    # --- Déplacement -----------------------------------------------------
+
+    def _saisir(self, evenement: tk.Event) -> None:
+        self._saisie = (
+            evenement.x_root - self.fenetre.winfo_x(), evenement.y_root - self.fenetre.winfo_y()
+        )
+
+    def _glisser(self, evenement: tk.Event) -> None:
+        if self._saisie is not None:
+            dx, dy = self._saisie
+            self.fenetre.geometry(f"+{evenement.x_root - dx}+{evenement.y_root - dy}")
+
+    def _lacher(self, evenement: tk.Event) -> None:
+        if self._saisie is None:
+            return
+        dx, dy = self._saisie
+        self._saisie = None
+        x, y = evenement.x_root - dx, evenement.y_root - dy
+        souris = (evenement.x_root, evenement.y_root)
+        # Plus tard : _poser peut détruire le widget dont on traite l'événement.
+        self.fenetre.after_idle(lambda: self._poser(x, y, souris))
+
+    def _poser(self, x: float, y: float, souris: tuple[int, int]) -> None:
+        """Colle le bandeau au bord le plus proche et choisit son sens."""
+        largeur, hauteur = self._taille()
+        x0, y0, l_zone, h_zone = self.zone
+        distances = {
+            "gauche": x - x0,
+            "droite": x0 + l_zone - (x + largeur),
+            "haut": y - y0,
+            "bas": y0 + h_zone - (y + hauteur),
+        }
+        bord = min(distances, key=distances.get)
+        if distances[bord] <= self.DISTANCE_BORD * self.echelle:
+            vertical = bord in ("gauche", "droite")
+            if vertical != self.reglages.bandeau_vertical:
+                self.reglages.bandeau_vertical = vertical
+                self._construire()
+                largeur, hauteur = self._taille()
+                x, y = souris[0] - largeur / 2, souris[1] - hauteur / 2
+            if bord == "gauche":
+                x = x0
+            elif bord == "droite":
+                x = x0 + l_zone
+            elif bord == "haut":
+                y = y0
+            else:
+                y = y0 + h_zone
+        self._placer(x, y)
+        self._enregistrer_place()
+
+    def _placer(self, x: float, y: float) -> None:
+        """Place le bandeau en le gardant entier à l'écran, et retient sa position."""
+        largeur, hauteur = self._taille()
+        x0, y0, l_zone, h_zone = self.zone
+        ecart = round(self.ECART_BORD * self.echelle)
+        x = round(min(max(x, x0 + ecart), x0 + l_zone - largeur - ecart))
+        y = round(min(max(y, y0 + ecart), y0 + h_zone - hauteur - ecart))
+        self.fenetre.geometry(f"{largeur}x{hauteur}+{x}+{y}")
+        # En proportion de la place libre, pour survivre à un changement d'écran.
+        self.reglages.bandeau_x = round((x - x0) / (l_zone - largeur), 4)
+        self.reglages.bandeau_y = round((y - y0) / (h_zone - hauteur), 4)
 
     def cacher(self) -> None:
         self.fenetre.withdraw()

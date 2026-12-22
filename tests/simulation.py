@@ -75,6 +75,9 @@ class SystemeSimule:
     def souris_sur_fenetre_active(self):
         return self.sur_document
 
+    def zone_de_travail(self):
+        return 0, 0, 1366, 728
+
     def ne_jamais_activer(self, identifiant): ...
     def fermer(self): ...
 

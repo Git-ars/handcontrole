@@ -26,7 +26,10 @@ Fonctionne sous Windows avec tout logiciel qui réagit à la molette : lecteur P
 
 Les boutons − et + du bandeau changent la vitesse, qui est retenue pour la fois suivante.
 
-La jauge à gauche du bandeau montre où le programme pense que tu regardes. Les deux traits sont les limites des zones.
+Pour déplacer le bandeau, fais-le glisser en le tenant ailleurs que sur un bouton. Contre un côté de l'écran il
+devient vertical, contre le haut ou le bas il devient horizontal. Sa place est retenue.
+
+La jauge du bandeau montre où le programme pense que tu regardes. Les deux traits sont les limites des zones.
 
 ## Régler
 

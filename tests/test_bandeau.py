@@ -1,0 +1,95 @@
+"""Déplace le bandeau avec de vrais événements de souris."""
+
+import tkinter as tk
+
+import pytest
+
+from handcontrole.interface import Bandeau
+from handcontrole.reglages import Reglages
+
+ZONE = (0, 0, 1000, 700)
+
+
+@pytest.fixture
+def racine():
+    try:
+        racine = tk.Tk()
+    except tk.TclError as erreur:
+        pytest.skip(f"pas d'écran : {erreur}")
+    racine.withdraw()
+    yield racine
+    racine.destroy()
+
+
+def creer(racine, reglages, appels=None):
+    def noter(nom):
+        return lambda *_: appels.append(nom) if appels is not None else None
+
+    noms = ("pause", "recentrer", "calibrer", "quitter", "changer_vitesse", "enregistrer_place")
+    bandeau = Bandeau(racine, reglages, ZONE, **{nom: noter(nom) for nom in noms})
+    racine.update()
+    return bandeau
+
+
+def cadre(bandeau):
+    f = bandeau.fenetre
+    f.update()
+    return f.winfo_x(), f.winfo_y(), f.winfo_width(), f.winfo_height()
+
+
+def glisser(bandeau, x, y):
+    """Tient le bandeau par son texte et amène son coin en (x, y)."""
+    poignee = bandeau.etat
+    gauche, haut, _, _ = cadre(bandeau)
+    prise = (poignee.winfo_rootx() + 3, poignee.winfo_rooty() + 3)
+    arrivee = (prise[0] + x - gauche, prise[1] + y - haut)
+    poignee.event_generate("<Button-1>", x=3, y=3, rootx=prise[0], rooty=prise[1])
+    poignee.event_generate("<B1-Motion>", rootx=arrivee[0], rooty=arrivee[1])
+    poignee.event_generate("<ButtonRelease-1>", rootx=arrivee[0], rooty=arrivee[1])
+    bandeau.fenetre.update()
+
+
+@pytest.mark.parametrize("coin, vertical", [
+    ((0, 300), True), ((-150, 300), True), ((900, 250), True), ((300, 5), False), ((300, 690), False),
+])
+def test_le_sens_suit_le_bord_et_tout_reste_visible(racine, coin, vertical):
+    for depart in (False, True):
+        bandeau = creer(racine, Reglages(bandeau_vertical=depart, bandeau_x=0.5, bandeau_y=0.5))
+        glisser(bandeau, *coin)
+        x, y, largeur, hauteur = cadre(bandeau)
+        assert (hauteur > largeur) is vertical
+        assert 0 <= x <= ZONE[2] - largeur and 0 <= y <= ZONE[3] - hauteur
+        bord = min(x, ZONE[2] - x - largeur) if vertical else min(y, ZONE[3] - y - hauteur)
+        assert bord <= 10
+        # Le contenu tient dans la fenêtre.
+        assert bandeau._contenu.winfo_reqwidth() <= largeur
+        assert bandeau._contenu.winfo_reqheight() <= hauteur
+
+
+def test_au_milieu_il_reste_ou_on_le_pose_sans_changer_de_sens(racine):
+    for vertical in (False, True):
+        bandeau = creer(racine, Reglages(bandeau_vertical=vertical, bandeau_x=0.9, bandeau_y=0.5))
+        glisser(bandeau, 280, 200)
+        x, y, largeur, hauteur = cadre(bandeau)
+        assert (x, y) == (280, 200) and (hauteur > largeur) is vertical
+
+
+def test_la_place_est_retrouvee_au_lancement_suivant(racine, tmp_path):
+    chemin = tmp_path / "reglages.json"
+    reglages, appels = Reglages(), []
+    premier = creer(racine, reglages, appels)
+    glisser(premier, 0, 200)
+    assert appels == ["enregistrer_place"]
+    reglages.enregistrer(chemin)
+    second = creer(racine, Reglages.charger(chemin))
+    assert cadre(second) == pytest.approx(cadre(premier), abs=1)
+
+
+def test_les_boutons_marchent_dans_les_deux_sens(racine):
+    for vertical in (False, True):
+        appels = []
+        bandeau = creer(racine, Reglages(bandeau_vertical=vertical), appels)
+        bandeau.bouton_pause.event_generate("<Button-1>")
+        bandeau.bouton_pause.event_generate("<ButtonRelease-1>")
+        racine.update()
+        assert appels == ["pause"]

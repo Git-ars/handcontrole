@@ -71,6 +71,12 @@ def test_raccourci_clavier():
         systeme.fermer()
 
 
+def test_zone_de_travail():
+    x, y, largeur, hauteur = SystemeWindows().zone_de_travail()
+    assert 0 < largeur <= user32.GetSystemMetrics(0) - x
+    assert 0 < hauteur <= user32.GetSystemMetrics(1) - y
+
+
 def test_taille_de_la_structure_input():
     from handcontrole.windows import INPUT
 

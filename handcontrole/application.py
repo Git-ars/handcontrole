@@ -49,11 +49,13 @@ class Application:
         self.bandeau = Bandeau(
             self.racine,
             reglages,
+            self.systeme.zone_de_travail(),
             pause=self.basculer_pause,
             recentrer=self.recentrer,
             calibrer=self.demander_calibrage,
             quitter=self.quitter,
             changer_vitesse=self.changer_vitesse,
+            enregistrer_place=self._enregistrer_reglages,
         )
         self.racine.update()
         self.systeme.ne_jamais_activer(self.bandeau.fenetre.winfo_id())
@@ -84,8 +86,11 @@ class Application:
 
     def changer_vitesse(self, facteur: float) -> None:
         self.reglages.multiplier_vitesse(facteur)
+        self._enregistrer_reglages()
+        self.bandeau.montrer_vitesse()
+
+    def _enregistrer_reglages(self) -> None:
         self.reglages.enregistrer(self.chemin_reglages)
-        self.bandeau.montrer_vitesse(self.reglages)
 
     def demander_calibrage(self) -> None:
         if self._ecran is not None:

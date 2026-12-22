@@ -11,6 +11,7 @@ user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
 GA_ROOT = 2
+SPI_GETWORKAREA = 0x0030
 GWL_EXSTYLE = -20
 WS_EX_NOACTIVATE = 0x08000000
 WS_EX_TOOLWINDOW = 0x00000080
@@ -46,6 +47,7 @@ user32.WindowFromPoint.restype = wintypes.HWND
 user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
 user32.GetAncestor.restype = wintypes.HWND
 user32.GetForegroundWindow.restype = wintypes.HWND
+user32.SystemParametersInfoW.argtypes = [wintypes.UINT, wintypes.UINT, ctypes.c_void_p, wintypes.UINT]
 user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
 user32.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.LONG]
 user32.RegisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.UINT, wintypes.UINT]
@@ -79,6 +81,13 @@ class SystemeWindows:
         if not survolee:
             return False
         return user32.GetAncestor(survolee, GA_ROOT) == user32.GetForegroundWindow()
+
+    def zone_de_travail(self) -> tuple[int, int, int, int]:
+        """Écran principal sans la barre des tâches : x, y, largeur, hauteur."""
+        r = wintypes.RECT()
+        if not user32.SystemParametersInfoW(SPI_GETWORKAREA, 0, ctypes.byref(r), 0):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return r.left, r.top, r.right - r.left, r.bottom - r.top
 
     def ne_jamais_activer(self, identifiant: int) -> None:
         """Empêche une fenêtre de prendre la place du document quand on clique dessus."""

@@ -50,6 +50,11 @@ class Reglages:
 
     camera: int = 0
 
+    # Place du bandeau, retenue quand on le déplace : de 0 (gauche, haut) à 1 (droite, bas).
+    bandeau_x: float = 0.98
+    bandeau_y: float = 1.0
+    bandeau_vertical: bool = False
+
     @classmethod
     def charger(cls, chemin: Path) -> Reglages:
         """Lit le fichier, ou le crée avec les valeurs par défaut."""
