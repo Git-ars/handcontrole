@@ -5,7 +5,8 @@ import urllib.request
 import numpy as np
 import pytest
 
-from handcontrole.regard import Analyseur, obtenir_modele
+from handcontrole.modeles import obtenir_modele
+from handcontrole.regard import MODELE_VISAGE, Analyseur
 
 URL_PORTRAIT = "https://storage.googleapis.com/mediapipe-assets/portrait.jpg"
 
@@ -31,13 +32,13 @@ def analyser(modele, image):
             mesure = analyseur.analyser(image, i / 30)
         return mesure
     finally:
-        analyseur.fermer()
+        analyseur.close()
 
 
 def test_mesure_un_visage_meme_penche(dossier, portrait):
     import cv2
 
-    modele = obtenir_modele(dossier)
+    modele = obtenir_modele(MODELE_VISAGE, dossier)
     droite = analyser(modele, portrait)
     assert droite is not None and np.all(np.isfinite(droite.valeurs))
     assert droite.fermeture < 0.5
@@ -51,4 +52,4 @@ def test_mesure_un_visage_meme_penche(dossier, portrait):
 
 def test_aucun_visage(dossier):
     vide = np.zeros((480, 640, 3), np.uint8)
-    assert analyser(obtenir_modele(dossier), vide) is None
+    assert analyser(obtenir_modele(MODELE_VISAGE, dossier), vide) is None

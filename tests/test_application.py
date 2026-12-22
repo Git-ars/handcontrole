@@ -4,7 +4,7 @@ import time
 import tkinter
 
 import pytest
-from simulation import SuiviSimule, SystemeSimule
+from simulation import SuiviSimule, SystemeSimule, main_simulee
 
 from handcontrole import application
 from handcontrole.application import Application
@@ -116,3 +116,87 @@ def test_calibrage_refuse_puis_annule(appli):
     appli._fermer_calibrage()
     avancer(appli, 0.1)
     assert appli._ecran is None and appli.systeme.envois == []
+
+
+def bouger_main(appli, depart, arrivee, pince=True, duree=0.6):
+    debut = time.monotonic()
+
+    def placer():
+        fraction = min((time.monotonic() - debut) / duree, 1)
+        appli.suivi.mains = [main_simulee(depart + fraction * (arrivee - depart), pince)]
+
+    avancer(appli, duree + 0.2, placer)
+
+
+def test_la_main_seule_defile_sans_calibrage(appli):
+    envois = appli.systeme.envois
+    appli.systeme.appuis.put("Y")
+    avancer(appli, 0.2)
+    assert not appli.reglages.yeux_actifs and appli.suivi.cherche == (False, True)
+
+    bouger_main(appli, 400, 200, pince=False)
+    assert envois == []
+    # Deux paumes vers le haut : on descend dans le document d'environ deux fois la vitesse.
+    bouger_main(appli, 400, 400, duree=0.2)
+    bouger_main(appli, 400, 200)
+    assert min(envois) > 0 and 700 < sum(envois) <= 960
+    # Lâcher puis replacer la main ne fait rien bouger.
+    envois.clear()
+    bouger_main(appli, 200, 200, pince=False, duree=0.1)
+    bouger_main(appli, 200, 400, pince=False)
+    assert envois == []
+    bouger_main(appli, 200, 200, duree=0.2)
+    bouger_main(appli, 200, 400)
+    assert max(envois) < 0
+
+    # Mains désactivées : plus rien, et le choix est retenu.
+    envois.clear()
+    appli.basculer_mains()
+    avancer(appli, 0.2)
+    bouger_main(appli, 400, 200)
+    assert envois == [] and appli.suivi.cherche == (False, False)
+    relus = Reglages.charger(appli.chemin_reglages)
+    assert (relus.yeux_actifs, relus.mains_actives) == (False, False)
+
+
+def test_la_main_passe_avant_les_yeux(appli):
+    calibrer(appli)
+    envois = appli.systeme.envois
+    appli.suivi.hauteur, appli.suivi.cote = 0.92, 0.5
+    avancer(appli, 1.5)
+    assert envois and min(envois) > 0
+
+    # Les yeux demandent de descendre, la main de remonter : la main gagne.
+    bouger_main(appli, 200, 200, duree=0.2)
+    envois.clear()
+    bouger_main(appli, 200, 400)
+    assert envois and max(envois) < 0
+    # Les yeux attendent un peu après, puis reprennent.
+    appli.suivi.mains = []
+    avancer(appli, 0.4)
+    envois.clear()
+    avancer(appli, 0.4)
+    assert envois == []
+    avancer(appli, 2)
+    assert envois and min(envois) > 0
+
+    # Yeux désactivés : regarder en bas ne fait plus rien.
+    appli.basculer_yeux()
+    avancer(appli, 0.2)
+    envois.clear()
+    avancer(appli, 1)
+    assert envois == []
+    # Réactivés, ils n'ont pas besoin d'un nouveau calibrage.
+    appli.basculer_yeux()
+    assert appli._ecran is None
+    avancer(appli, 1.5)
+    assert envois
+
+
+def test_activer_les_yeux_sans_calibrage_le_demande(appli):
+    appli.basculer_yeux()
+    assert appli._ecran is None
+    appli.basculer_yeux()
+    assert appli._ecran is not None
+    avancer(appli, 0.1)
+    assert appli.suivi.cherche == (True, False)

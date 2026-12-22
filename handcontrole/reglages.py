@@ -18,6 +18,7 @@ ANCIENS_DEFAUTS = {
     2: {"seuil_haut": 0.05, "vitesse_min": 40.0, "vitesse_max": 700.0},
 }
 VITESSES_POSSIBLES = (30.0, 3000.0)
+VITESSES_MAIN_POSSIBLES = (60.0, 6000.0)
 
 
 def dossier_donnees() -> Path:
@@ -47,6 +48,17 @@ class Reglages:
 
     # Dépassement toléré avant de considérer que le regard a quitté l'écran.
     marge_ecran: float = 0.15
+
+    # Suivis en marche, choisis sur le bandeau.
+    yeux_actifs: bool = True
+    mains_actives: bool = True
+
+    # Défilement en pinçant, en unités de molette pour un déplacement d'une paume (9 cm environ).
+    vitesse_main: float = 480.0
+    # Faux : la page suit la main, comme sur un téléphone. Vrai : le contraire.
+    main_inversee: bool = False
+    # Écart entre le pouce et l'index, en longueurs de paume, sous lequel on pince.
+    seuil_pince: float = 0.35
 
     camera: int = 0
 
@@ -84,6 +96,10 @@ class Reglages:
         voulue = min(max(self.vitesse_max * facteur, lente), rapide)
         self.vitesse_min *= voulue / self.vitesse_max
         self.vitesse_max = voulue
+
+    def multiplier_vitesse_main(self, facteur: float) -> None:
+        lente, rapide = VITESSES_MAIN_POSSIBLES
+        self.vitesse_main = min(max(self.vitesse_main * facteur, lente), rapide)
 
     def enregistrer(self, chemin: Path) -> None:
         chemin.parent.mkdir(parents=True, exist_ok=True)
