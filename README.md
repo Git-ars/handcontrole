@@ -1,0 +1,58 @@
+# handcontrole
+
+Fait défiler un document avec les yeux, grâce à la webcam, sans toucher la souris.
+Fonctionne sous Windows avec tout logiciel qui réagit à la molette : lecteur PDF, navigateur, Word...
+
+- **Regarde le bas de l'écran** : le document descend, tant que tes yeux y restent.
+- **Regarde la caméra**, au-dessus de l'écran : le document remonte.
+- **Lis normalement** partout ailleurs : rien ne bouge.
+
+## Installer et lancer
+
+1. Installe [Python](https://www.python.org/downloads/) 3.10 ou plus récent si tu ne l'as pas.
+2. Double-clique sur `lancer.bat`. La première fois, il télécharge ce qu'il faut (quelques minutes).
+3. Suis le calibrage : fixe chaque point, cela prend environ 25 secondes. Il est gardé pour les fois suivantes.
+4. Ouvre ton document, clique dedans et laisse la souris posée dessus, n'importe où.
+
+## Commandes
+
+| Raccourci | Bouton | Effet |
+|---|---|---|
+| Ctrl+Alt+P | Pause / Reprendre | Arrête ou reprend le défilement |
+| Ctrl+Alt+R | Recentrer | Corrige un petit décalage (fixe le point au centre) |
+| Ctrl+Alt+C | Calibrer | Refait le calibrage, si tu changes de place ou d'éclairage |
+| Ctrl+Alt+Q | Quitter | Ferme le programme |
+
+La jauge à gauche du bandeau montre où le programme pense que tu regardes. Les deux traits sont les limites des zones.
+
+## Régler
+
+Le fichier `%APPDATA%\handcontrole\reglages.json` est lu au démarrage. Les hauteurs vont de 0 (haut de l'écran) à 1 (bas).
+
+| Problème | Réglage à changer |
+|---|---|
+| Descend trop tôt pendant la lecture | augmenter `seuil_bas` (0.75) ou `delai_bas` (0.6 s) |
+| Ne descend pas assez facilement | baisser `seuil_bas` |
+| Remonte tout seul | baisser `seuil_haut` (-0.03) |
+| Trop rapide ou trop lent | `vitesse_min` (200) et `vitesse_max` (600) |
+| Un logiciel ne défile pas | `pas_molette` à 120 |
+| Mauvaise webcam | `camera` à 1, 2... |
+
+## Limites
+
+- Une webcam ne voit pas quelle ligne tu lis, seulement à peu près quelle partie de l'écran.
+- La caméra doit être au-dessus de l'écran principal, et le visage éclairé de face.
+- Windows empêche de faire défiler un logiciel lancé en administrateur.
+
+## Vie privée
+
+Les images sont analysées sur le PC, jamais enregistrées ni envoyées. Internet sert seulement à l'installation
+et au téléchargement du modèle de détection de Google au premier lancement. MediaPipe est figé en version 0.10.33,
+car des versions plus récentes envoient des statistiques d'usage à Google.
+
+## Tests
+
+```
+pip install -r requirements.txt -r requirements-dev.txt
+python -m pytest
+```

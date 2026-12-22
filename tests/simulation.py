@@ -1,0 +1,79 @@
+"""Un lecteur simulé et un faux système, pour essayer l'application sans webcam."""
+
+from __future__ import annotations
+
+import queue
+import time
+
+import numpy as np
+
+from handcontrole.calibrage import CIBLES
+from handcontrole.regard import Mesure
+
+
+def mesure_simulee(hauteur: float, hasard: np.random.Generator, tete: float = 0.0, fermeture=None) -> Mesure:
+    """Mesures plausibles pour quelqu'un qui regarde à `hauteur`, bruit compris."""
+    if fermeture is None:
+        fermeture = 0.1 + 0.25 * max(hauteur, 0)
+    valeurs = np.array([
+        -0.03 + 0.10 * hauteur - 0.3 * tete,
+        0.30 - 0.12 * hauteur,
+        0.10 + 0.50 * hauteur,
+        0.30 - 0.30 * hauteur,
+        fermeture,
+        0.05 + tete,
+        0.45 + tete / 2,
+        0.10,
+    ])
+    bruit = hasard.normal(0, [0.008, 0.01, 0.04, 0.04, 0.03, 0.005, 0.002, 0.001])
+    return Mesure(valeurs + bruit, fermeture)
+
+
+def recolte_simulee(hasard, regarde=lambda cible: cible.y):
+    return [
+        (cible, [mesure_simulee(regarde(cible), hasard, 0.05 * cible.passage) for _ in range(25)])
+        for cible in CIBLES
+    ]
+
+
+class SuiviSimule:
+    """Remplace la webcam : `hauteur` est ce que regarde la personne simulée."""
+
+    def __init__(self):
+        self.erreur = None
+        self.hauteur = 0.5
+        self.visible = True
+        self.fige = False
+        self._hasard = np.random.default_rng(1)
+        self._debut = time.monotonic()
+        self._derniere = (0, 0.0, None)
+
+    def demarrer(self): ...
+    def arreter(self): ...
+
+    def lire(self):
+        maintenant = time.monotonic()
+        numero = int((maintenant - self._debut) * 30) + 1
+        if not self.fige and numero != self._derniere[0]:
+            mesure = mesure_simulee(self.hauteur, self._hasard) if self.visible else None
+            self._derniere = (numero, maintenant, mesure)
+        return self._derniere
+
+
+class SystemeSimule:
+    def __init__(self):
+        self.envois: list[int] = []
+        self.sur_document = True
+        self.appuis = queue.SimpleQueue()
+
+    def defiler(self, unites):
+        self.envois.append(unites)
+
+    def souris_sur_fenetre_active(self):
+        return self.sur_document
+
+    def ne_jamais_activer(self, identifiant): ...
+    def fermer(self): ...
+
+    def ecouter_raccourcis(self, lettres):
+        return self.appuis, []

@@ -1,0 +1,100 @@
+"""Fait tourner toute l'application avec un lecteur simulé."""
+
+import time
+import tkinter
+
+import pytest
+from simulation import SuiviSimule, SystemeSimule
+
+from handcontrole import application
+from handcontrole.application import Application
+from handcontrole.calibrage import CIBLES
+from handcontrole.reglages import Reglages
+
+
+@pytest.fixture
+def appli(tmp_path, monkeypatch):
+    monkeypatch.setattr(application, "DUREE_FIXATION", 0.1)
+    monkeypatch.setattr(application, "DUREE_MESURE", 0.4)
+    try:
+        appli = Application(SuiviSimule(), SystemeSimule(), Reglages(), tmp_path / "calibrage.json")
+    except tkinter.TclError as erreur:
+        pytest.skip(f"pas d'écran : {erreur}")
+    appli.racine.after(0, appli._tic)
+    yield appli
+    appli.racine.destroy()
+
+
+def avancer(appli, duree, chaque_fois=lambda: None):
+    fin = time.monotonic() + duree
+    while time.monotonic() < fin:
+        chaque_fois()
+        appli.racine.update()
+        time.sleep(0.002)
+
+
+def calibrer(appli):
+    def suivre_la_cible():
+        appli.suivi.hauteur = CIBLES[min(len(appli._recolte), len(CIBLES) - 1)].y
+
+    appli.demander_calibrage()
+    avancer(appli, 0.3)
+    appli._commencer_calibrage()
+    fin = time.monotonic() + 20
+    while appli._ecran is not None and time.monotonic() < fin:
+        avancer(appli, 0.05, suivre_la_cible)
+    assert appli.calibrage is not None and appli.chemin_calibrage.exists()
+
+
+def test_parcours_complet(appli):
+    calibrer(appli)
+    envois = appli.systeme.envois
+
+    appli.suivi.hauteur = 0.4
+    avancer(appli, 1)
+    envois.clear()
+    avancer(appli, 1.5)
+    assert envois == []
+
+    appli.suivi.hauteur = 0.92
+    avancer(appli, 2)
+    assert envois and min(envois) > 0
+
+    appli.suivi.hauteur = -0.15
+    avancer(appli, 1)
+    envois.clear()
+    avancer(appli, 1.5)
+    assert envois and max(envois) < 0
+
+    # La pause, la souris ailleurs et une webcam figée arrêtent le défilement.
+    appli.systeme.appuis.put("P")
+    avancer(appli, 0.2)
+    envois.clear()
+    avancer(appli, 1.2)
+    assert appli.en_pause and envois == []
+
+    appli.basculer_pause()
+    appli.systeme.sur_document = False
+    avancer(appli, 1.5)
+    assert envois == []
+
+    appli.systeme.sur_document = True
+    avancer(appli, 0.5)
+    assert envois
+    appli.suivi.fige = True
+    avancer(appli, 0.7)
+    envois.clear()
+    avancer(appli, 0.5)
+    assert envois == []
+
+
+def test_calibrage_refuse_puis_annule(appli):
+    appli.suivi.visible = False
+    appli.demander_calibrage()
+    avancer(appli, 0.2)
+    appli._commencer_calibrage()
+    avancer(appli, 0.55 * len(CIBLES) + 1)
+    assert appli.calibrage is None and appli._ecran is not None
+    appli._fermer_calibrage()
+    avancer(appli, 0.1)
+    assert appli._ecran is None and appli.systeme.envois == []
