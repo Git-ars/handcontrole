@@ -5,15 +5,18 @@ from __future__ import annotations
 from collections import deque
 from statistics import median
 
+from .calibrage import HAUTEUR_CAMERA
 from .reglages import Reglages
 
 FENETRE_LISSAGE = 0.3  # secondes de mesures dont on prend la médiane
 ABSENCE_TOLEREE = 0.4  # un clignement est plus court que cela
 MONTEE_EN_VITESSE = 0.6  # secondes pour atteindre la vitesse voulue
+# Hauteurs où la vitesse est maximale : les points extrêmes du calibrage.
+BOUT_BAS, BOUT_HAUT = 0.95, HAUTEUR_CAMERA
 
 
 class Defileur:
-    """Trois zones : au-dessus de l'écran on remonte, en bas on descend, sinon rien."""
+    """Trois zones : tout en haut on remonte, en bas on descend, sinon rien."""
 
     def __init__(self, reglages: Reglages):
         self.reglages = reglages
@@ -69,9 +72,11 @@ class Defileur:
         if ecoule < 0:
             return 0.0
         if self._zone == 1:
-            profondeur = (self.position - r.seuil_bas) / max(1 - r.seuil_bas, 0.05)
+            sortie, bout = r.seuil_bas - r.marge_sortie, BOUT_BAS
         else:
-            profondeur = 0.5
+            sortie, bout = r.seuil_haut + r.marge_sortie, BOUT_HAUT
+        # Part du chemin entre la sortie de la zone (0) et son bout (1).
+        profondeur = (self.position - sortie) / (self._zone * max(abs(bout - sortie), 0.05))
         profondeur = min(max(profondeur, 0.0), 1.0)
         cible = r.vitesse_min + profondeur * (r.vitesse_max - r.vitesse_min)
         return self._zone * cible * min(1.0, 0.2 + ecoule / MONTEE_EN_VITESSE)
