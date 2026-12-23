@@ -1,10 +1,12 @@
-"""Détecte les mains avec MediaPipe Hand Landmarker et suit une main qui pince."""
+"""Détecte les mains avec MediaPipe Hand Landmarker et suit une main qui pince ou balaie."""
 
 from __future__ import annotations
 
 import math
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
+from statistics import median
 
 import numpy as np
 
@@ -24,6 +26,7 @@ MODELE_MAINS = Modele(
 # Repères de la main : poignet, bouts du pouce et de l'index, bases des doigts.
 POIGNET, POUCE, INDEX = 0, 4, 8
 BASE_INDEX, BASE_MAJEUR, BASE_AURICULAIRE = 5, 9, 17
+AUTRES_DOIGTS = ((12, 9), (16, 13), (20, 17))  # bout et base du majeur, de l'annulaire et de l'auriculaire
 # Longueur de la paume (poignet - majeur) divisée par sa largeur (index - auriculaire).
 PROPORTION_PAUME = 1.6
 
@@ -36,6 +39,21 @@ SAUT_MAXIMAL = 2.5  # paumes ; plus loin, c'est l'autre main
 ZONE_MORTE = 0.08  # paumes à parcourir avant que la page bouge
 LISSAGE = 0.04  # secondes
 
+# Index levé seul. Sur des photos, les doigts repliés mesurent jusqu'à 0,58 paume et les tendus 0,8 ou plus.
+INDEX_LEVE = 0.55
+AUTRES_REPLIES = 0.65
+# Balayage : vitesses du bout de l'index, en paumes (9 cm environ) par seconde.
+FENETRE_VITESSE = 0.1  # secondes sur lesquelles la vitesse est mesurée
+VITESSE_CALME = 1.5  # en dessous, le doigt se place
+VITESSE_BALAYAGE = 2.5  # au-dessus, il balaie
+VITESSE_ELAN_MAXIMALE = 10.0
+COURSE_MINIMALE = 0.35  # paumes à parcourir pour balayer
+FIN_BALAYAGE = 0.6  # part de la vitesse atteinte sous laquelle le doigt « quitte l'écran »
+DUREE_RETOUR = 0.7  # secondes pendant lesquelles le doigt peut revenir sans rien faire bouger
+PART_ELAN = 0.8  # part de la vitesse du doigt que garde la page
+FREINAGE = 0.4  # secondes
+ELAN_MINIMAL = 0.15  # paumes par seconde
+
 
 @dataclass(frozen=True)
 class Main:
@@ -44,8 +62,16 @@ class Main:
     paume: float  # longueur de la paume, en pixels
     ecart: float  # distance entre le pouce et l'index, en paumes
     index: float  # distance du bout de l'index à sa base, en paumes
+    autres: float = 1.0  # la même distance pour le plus tendu des trois autres doigts
+    bout: tuple[float, float] = (0.0, 0.0)  # bout de l'index, en pixels
     # Les 21 repères, de 0 à 1 dans l'image, pour les montrer dans la fenêtre.
     points: tuple[tuple[float, float], ...] = ()
+
+    def pointe(self, seuil_pince: float) -> bool:
+        """Vrai si seul l'index est levé, sans pincer."""
+        return (
+            self.index > INDEX_LEVE and self.autres < AUTRES_REPLIES and self.ecart > seuil_pince + MARGE_OUVERTURE
+        )
 
 
 def extraire_main(reperes, reperes_monde, largeur: int, hauteur: int) -> Main:
@@ -71,6 +97,8 @@ def extraire_main(reperes, reperes_monde, largeur: int, hauteur: int) -> Main:
         # en trois dimensions doit confirmer.
         ecart=max(distance(image, POUCE, INDEX) / paume, distance(monde, POUCE, INDEX) / paume_monde),
         index=distance(monde, INDEX, BASE_INDEX) / paume_monde,
+        autres=max(distance(monde, bout, base) for bout, base in AUTRES_DOIGTS) / paume_monde,
+        bout=(float(image[INDEX][0]), float(image[INDEX][1])),
         points=tuple((p.x, p.y) for p in reperes),
     )
 
@@ -156,6 +184,113 @@ class Pince:
         self._y = 0.0  # hauteur lissée
         self._en_mouvement = False
         self._ouverture: float | None = None
+
+
+class Balayage:
+    """Balayer l'air avec l'index levé fait défiler la page, qui garde de l'élan.
+
+    Une webcam ne voit pas le doigt quitter un écran : le geste commence quand le doigt va vite
+    et finit quand il ralentit. Le retour du doigt, juste après, ne compte pas.
+    """
+
+    def __init__(self, reglages: Reglages):
+        self.reglages = reglages
+        self.reinitialiser()
+
+    def reinitialiser(self) -> None:
+        self.doigt_vu = False
+        self._trace: deque[tuple[float, float, float, float]] = deque()  # instant, x, y, paume
+        self._sens = 0  # balayage en cours : 1 = vers le bas, -1 = vers le haut
+        self._pic = 0.0  # vitesse la plus grande du balayage en cours
+        self._ignore: int | None = None  # sens d'un mouvement qui ne compte pas ; None : pas encore mesuré
+        self._dernier_sens = 0
+        self._fin = -DUREE_RETOUR
+        self._elan = 0.0
+
+    @property
+    def actif(self) -> bool:
+        return self._sens != 0 or self._elan != 0
+
+    def mettre_a_jour(self, instant: float, mains: list[Main]) -> float:
+        """Renvoie le déplacement du doigt qui balaie, en paumes (positif = vers le bas)."""
+        doigt = self._trouver(mains)
+        self.doigt_vu = doigt is not None
+        if doigt is None:
+            if self._trace and instant - self._trace[-1][0] > ABSENCE_TOLEREE:
+                # Une main qui disparaît vers le bas se repose : la page ne doit pas s'emballer.
+                self._terminer(instant, elan=bool(mains) or self._sens < 0)
+                self._trace.clear()
+                self._ignore = None
+            return 0.0
+
+        precedent = self._trace[-1] if self._trace else None
+        self._trace.append((instant, *doigt.bout, doigt.paume))
+        while len(self._trace) > 2 and instant - self._trace[1][0] >= FENETRE_VITESSE:
+            self._trace.popleft()
+        debut, x, y, _ = self._trace[0]
+        duree = instant - debut
+        if duree < FENETRE_VITESSE * 0.9:
+            return 0.0
+        paume = median(point[3] for point in self._trace)
+        course, ecart = (doigt.bout[1] - y) / paume, (doigt.bout[0] - x) / paume
+        vitesse = course / duree
+        if self._sens:
+            return self._suivre(instant, vitesse, (doigt.bout[1] - precedent[2]) / paume)
+        return course if self._commence(instant, vitesse, course, ecart) else 0.0
+
+    def avancer(self, duree: float) -> float:
+        """Renvoie le déplacement dû à l'élan pendant `duree` secondes."""
+        if self._elan == 0:
+            return 0.0
+        reste = math.exp(-duree / FREINAGE)
+        avance = self._elan * FREINAGE * (1 - reste)
+        self._elan *= reste
+        if abs(self._elan) < ELAN_MINIMAL:
+            self._elan = 0.0
+        return avance
+
+    def _trouver(self, mains: list[Main]) -> Main | None:
+        doigts = [m for m in mains if m.pointe(self.reglages.seuil_pince)]
+        if not self._trace:
+            return max(doigts, key=lambda m: m.paume, default=None)
+        _, x, y, paume = self._trace[-1]
+
+        def distance(main: Main) -> float:
+            return math.hypot(main.bout[0] - x, main.bout[1] - y) / paume
+
+        proche = min(doigts, key=distance, default=None)
+        return proche if proche is not None and distance(proche) <= SAUT_MAXIMAL else None
+
+    def _commence(self, instant: float, vitesse: float, course: float, ecart: float) -> bool:
+        sens = 0 if abs(vitesse) < VITESSE_CALME else 1 if vitesse > 0 else -1
+        if self._ignore is None:
+            self._ignore = sens  # le doigt arrive devant la caméra
+        elif sens != self._ignore:
+            self._ignore = 0
+        if sens and sens == -self._dernier_sens and instant - self._fin < DUREE_RETOUR:
+            self._ignore = sens
+        if sens == 0 or sens == self._ignore or abs(vitesse) < VITESSE_BALAYAGE:
+            return False
+        if abs(course) < max(COURSE_MINIMALE, abs(ecart)):
+            return False
+        self._sens, self._pic, self._elan = sens, abs(vitesse), 0.0
+        return True
+
+    def _suivre(self, instant: float, vitesse: float, avance: float) -> float:
+        self._pic = max(self._pic, vitesse * self._sens)
+        sens = self._sens
+        if vitesse * sens < FIN_BALAYAGE * self._pic:
+            self._terminer(instant, elan=True)
+        return avance if avance * sens > 0 else 0.0
+
+    def _terminer(self, instant: float, elan: bool) -> None:
+        if not self._sens:
+            return
+        if elan:
+            self._elan = self._sens * PART_ELAN * min(self._pic, VITESSE_ELAN_MAXIMALE)
+        self._dernier_sens = self._ignore = self._sens
+        self._fin = instant
+        self._sens = 0
 
 
 class AnalyseurMains:

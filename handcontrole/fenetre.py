@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from .calibrage import HAUTEUR_CAMERA
 from .interface import ACCENT, ACTIF, ALERTE, DISCRET, FOND, POLICE, TEXTE, echelle
 from .mains import INDEX, POUCE
-from .reglages import VITESSES_MAIN_POSSIBLES, VITESSES_POSSIBLES, Reglages
+from .reglages import VITESSES_BALAYAGE_POSSIBLES, VITESSES_MAIN_POSSIBLES, VITESSES_POSSIBLES, Reglages
 from .webcam import Apercu
 
 TITRE = "HandControle"
@@ -77,10 +77,13 @@ CHOIX_YEUX = (
     Choix("marge_ecran", "Tolérance autour de l'écran", 0.0, 0.5, _pourcent),
 )
 CHOIX_MAINS = (
-    Choix("vitesse_main", "Vitesse", *VITESSES_MAIN_POSSIBLES, _nombre, True),
+    Choix("vitesse_main", "Vitesse en pinçant", *VITESSES_MAIN_POSSIBLES, _nombre, True),
     Choix("seuil_pince", "Écart des doigts pour pincer", 0.15, 0.70, _ecart),
+    Choix("vitesse_balayage", "Vitesse en balayant", *VITESSES_BALAYAGE_POSSIBLES, _nombre, True),
 )
-REGLAGES_AJUSTABLES = tuple(c.nom for c in CHOIX_YEUX + CHOIX_MAINS) + ("main_inversee", "pas_molette")
+REGLAGES_AJUSTABLES = tuple(c.nom for c in CHOIX_YEUX + CHOIX_MAINS) + (
+    "balayage_actif", "main_inversee", "pas_molette",
+)
 NOMBRE_CAMERAS = 5
 
 
@@ -175,6 +178,7 @@ class Fenetre:
         mains = self._panneau(droite)
         self.interrupteur_mains = self._titre_a_cocher(mains, "Mains", basculer_mains)
         self._curseurs(mains, CHOIX_MAINS)
+        self.case_balayage = self._case(mains, "Balayer avec l'index levé", self._basculer_balayage)
         self.case_sens = self._case(mains, "Inverser le sens de la main", self._inverser_main)
         general = self._panneau(droite)
         ligne = tk.Frame(general, bg=PANNEAU)
@@ -251,6 +255,10 @@ class Fenetre:
 
     # --- Actions ---------------------------------------------------------
 
+    def _basculer_balayage(self) -> None:
+        self._changer("balayage_actif", self.case_balayage.variable.get())
+        self._enregistrer()
+
     def _inverser_main(self) -> None:
         self._changer("main_inversee", self.case_sens.variable.get())
         self._enregistrer()
@@ -286,6 +294,7 @@ class Fenetre:
             curseur.montrer(getattr(r, nom))
         for bouton, actif in ((self.interrupteur_yeux, r.yeux_actifs), (self.interrupteur_mains, r.mains_actives)):
             bouton.config(text="Activé" if actif else "Désactivé", fg=ACTIF if actif else DISCRET)
+        self.case_balayage.variable.set(r.balayage_actif)
         self.case_sens.variable.set(r.main_inversee)
         self.case_crans.variable.set(r.pas_molette >= 120)
         self.numero_camera.config(text=str(r.camera + 1))
@@ -345,9 +354,17 @@ class Fenetre:
         toile.create_line(
             *points[POUCE], *points[INDEX], fill=ACTIF if pince else ALERTE, width=self._px(3), dash=(4, 3)
         )
+        doigt = not tenue and self.reglages.balayage_actif and main.pointe(self.reglages.seuil_pince)
+        if doigt:
+            toile.create_line(*[c for i in OS[1][1:] for c in points[i]], fill=ACTIF, width=self._px(4))
         x = min(max(points[0][0], self._px(70)), self.taille_camera[0] - self._px(70))
         y = min(points[0][1] + self._px(14), self.taille_camera[1] - self._px(10))
-        texte = "Page tenue" if tenue else f"Écart des doigts : {_ecart(main.ecart)}"
+        if tenue:
+            texte = "Page tenue"
+        elif doigt:
+            texte = "Prêt à balayer"
+        else:
+            texte = f"Écart des doigts : {_ecart(main.ecart)}"
         toile.create_text(x, y, text=texte, fill=couleur, font=self._police(12, True))
 
     def _rond(self, toile: tk.Canvas, x: float, y: float, rayon: float, **options) -> None:

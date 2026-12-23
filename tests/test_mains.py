@@ -4,9 +4,9 @@ import urllib.request
 
 import numpy as np
 import pytest
-from simulation import main_simulee
+from simulation import doigt_simule, main_simulee
 
-from handcontrole.mains import INDEX_TENDU, MODELE_MAINS, AnalyseurMains, Pince
+from handcontrole.mains import INDEX_TENDU, MODELE_MAINS, AnalyseurMains, Balayage, Pince
 from handcontrole.modeles import obtenir_modele
 from handcontrole.reglages import Reglages
 
@@ -66,6 +66,84 @@ def test_l_autre_main_ne_prend_pas_la_page():
     assert jouer(pince, autres, debut=6 * PAS) == 0
 
 
+def geste(*etapes, cadence=30, depart=400.0, bruit=1.0, **autres):
+    """Images d'un doigt qui rejoint chaque hauteur dans la durée donnée, comme un vrai geste : (y, durée)..."""
+    hasard = np.random.default_rng(1)
+    images, y = [], depart
+    for arrivee, duree in etapes:
+        for t in np.arange(1, round(duree * cadence) + 1) / round(duree * cadence):
+            hauteur = y + (arrivee - y) * (10 * t**3 - 15 * t**4 + 6 * t**5)
+            images.append([doigt_simule(hauteur + hasard.normal(0, bruit), **autres)])
+        y = arrivee
+    return images
+
+
+def balayer(balayage, images, cadence=30, debut=0.0):
+    """Renvoie le déplacement à chaque image, élan compris."""
+    return np.array([
+        balayage.mettre_a_jour(debut + i / cadence, mains) + balayage.avancer(1 / cadence)
+        for i, mains in enumerate(images)
+    ])
+
+
+@pytest.mark.parametrize("cadence", [15, 30])
+@pytest.mark.parametrize("sens", [-1, 1])
+def test_balayer_suit_le_doigt_puis_garde_de_l_elan(cadence, sens):
+    images = geste((400, 0.4), (400 + sens * 200, 0.3), (400 + sens * 200, 2), cadence=cadence)
+    pas = balayer(Balayage(Reglages()), images, cadence) * sens
+    assert pas.min() >= 0
+    # Deux paumes de doigt, plus l'élan ; tout s'arrête ensuite.
+    assert 2.5 < pas.sum() < 6
+    assert pas[: round(0.4 * cadence)].sum() == 0 and pas[-3:].sum() == 0
+
+
+@pytest.mark.parametrize("cadence", [15, 30])
+@pytest.mark.parametrize("retour", [0.25, 0.5])
+def test_le_retour_du_doigt_ne_fait_pas_remonter(cadence, retour):
+    aller_retour = [(200, 0.3), (200, 0.1), (400, retour), (400, 0.15)]
+    pas = balayer(Balayage(Reglages()), geste((400, 0.4), *aller_retour * 3, cadence=cadence), cadence)
+    assert pas.max() <= 0
+    # Chacun des trois balayages compte.
+    assert pas.sum() < -3 * 2.5
+
+
+def test_on_peut_changer_de_sens_apres_une_pause():
+    pas = balayer(Balayage(Reglages()), geste((400, 0.4), (200, 0.3), (200, 1.2), (400, 0.3), (400, 1)))
+    assert pas[: round(1.9 * 30)].max() <= 0 and pas[round(1.9 * 30):].sum() > 2.5
+
+
+@pytest.mark.parametrize("images", [
+    geste((400, 0.4), (200, 2.5)),  # doigt qui se déplace doucement
+    geste((400, 3), bruit=3),  # doigt immobile qui tremble
+    geste((200, 0.3), (200, 1)),  # main qui arrive devant la caméra
+    geste((400, 0.4), (200, 0.3), (200, 1), autres=1.0),  # main ouverte
+    geste((400, 0.4), (200, 0.3), (200, 1), ecart=0.2),  # pince
+    geste((400, 0.4), (200, 0.3), (200, 1), index=0.3),  # poing
+], ids=["lent", "immobile", "arrivée", "ouverte", "pince", "poing"])
+def test_les_autres_mouvements_ne_balaient_pas(images):
+    assert not balayer(Balayage(Reglages()), images).any()
+
+
+def test_un_mouvement_de_cote_ne_balaie_pas():
+    images = [[doigt_simule(400 - 5 * i, x=600)] for i in range(1)] * 12
+    images += [[doigt_simule(400 - 15 * i, x=600 + 30 * i)] for i in range(10)]
+    assert not balayer(Balayage(Reglages()), images).any()
+
+
+def test_baisser_la_main_ne_donne_pas_d_elan():
+    balayage = Balayage(Reglages())
+    descente = geste((400, 0.4), (700, 0.4))[:-5]  # disparaît en pleine course
+    pas = balayer(balayage, descente + [[]] * 30)
+    assert pas[len(descente):].sum() == 0 and not balayage.actif
+
+
+def test_un_doigt_flou_un_instant_continue_de_balayer():
+    images = geste((400, 0.4), (200, 0.3), (200, 1.5))
+    images[16] = images[17] = []
+    pas = balayer(Balayage(Reglages()), images)
+    assert pas.max() <= 0 and pas.sum() < -2.5
+
+
 @pytest.fixture(scope="module")
 def analyseur(tmp_path_factory):
     analyseur = AnalyseurMains(obtenir_modele(MODELE_MAINS, tmp_path_factory.mktemp("modèle")))
@@ -97,3 +175,14 @@ def test_detection_sur_des_photos(analyseur):
 
 def test_aucune_main(analyseur):
     assert analyseur.analyser(np.zeros((480, 640, 3), np.uint8), 100.0) == []
+
+
+def test_seul_l_index_leve_peut_balayer(analyseur):
+    seuil = Reglages().seuil_pince
+    for i, nom in enumerate(("pointing_up", "pointing_up_rotated", "victory", "fist", "thumb_up", "right_hands")):
+        image = photo(nom)
+        for j in range(3):
+            mains = analyseur.analyser(image, 200 + i + j * PAS)
+        assert mains, nom
+        for main in mains:
+            assert main.pointe(seuil) is nom.startswith("pointing_up"), nom
