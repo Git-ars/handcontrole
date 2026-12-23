@@ -162,12 +162,12 @@ def photo(nom):
 def test_detection_sur_des_photos(analyseur):
     instant = 0.0
     seuil = Reglages().seuil_pince
-    for nom, nombre in (("right_hands", 2), ("fist", 1), ("victory", 1)):
+    for nom in ("right_hands", "fist", "victory"):
         image = photo(nom)
         for _ in range(3):
             instant += PAS
             mains = analyseur.analyser(image, instant)
-        assert len(mains) == nombre, nom
+        assert len(mains) == 1, nom  # une seule, même quand la photo en montre deux
         for main in mains:
             assert not (main.ecart < seuil and main.index > INDEX_TENDU), nom
             assert (main.index < INDEX_TENDU) is (nom == "fist"), nom

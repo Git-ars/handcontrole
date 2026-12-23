@@ -299,7 +299,7 @@ def test_les_curseurs_changent_le_comportement_et_sont_retenus(appli):
     assert appli.reglages == Reglages(
         camera=2, bandeau_x=0.3, bandeau_y=appli.reglages.bandeau_y
     )
-    assert appli.molette.pas == 30
+    assert appli.molette.pas == Reglages.pas_molette
 
 
 def test_la_fenetre_montre_le_point_regarde(appli):

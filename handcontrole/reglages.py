@@ -9,14 +9,15 @@ from pathlib import Path
 
 from .fichiers import ecrire
 
-VERSION = 3
+VERSION = 4
 # Valeurs par défaut des versions précédentes, que le programme écrivait dans le fichier.
 ANCIENS_DEFAUTS = {
     1: {
         "seuil_bas": 0.75, "seuil_haut": -0.03, "delai_bas": 0.6, "delai_haut": 0.7,
-        "vitesse_min": 200.0, "vitesse_max": 600.0,
+        "vitesse_min": 200.0, "vitesse_max": 600.0, "pas_molette": 30,
     },
-    2: {"seuil_haut": 0.05, "vitesse_min": 40.0, "vitesse_max": 700.0},
+    2: {"seuil_haut": 0.05, "vitesse_min": 40.0, "vitesse_max": 700.0, "pas_molette": 30},
+    3: {"pas_molette": 30},
 }
 VITESSES_POSSIBLES = (30.0, 3000.0)
 VITESSES_MAIN_POSSIBLES = (60.0, 6000.0)
@@ -45,8 +46,9 @@ class Reglages:
     # Elle grandit en proportion, du minimum au bord de la zone au maximum tout au bout.
     vitesse_min: float = 15.0
     vitesse_max: float = 250.0
-    # Taille d'un envoi. Mettre 120 si un logiciel ignore les petits mouvements.
-    pas_molette: int = 30
+    # Taille d'un envoi : petite, pour que la page réagisse dès le début du geste.
+    # Mettre 120 si un logiciel ignore les petits mouvements.
+    pas_molette: int = 10
 
     # Dépassement toléré avant de considérer que le regard a quitté l'écran.
     marge_ecran: float = 0.15
