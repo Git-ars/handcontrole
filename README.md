@@ -102,6 +102,7 @@ erreurs des derniers lancements.
 
 - Une webcam ne voit pas quelle ligne tu lis, seulement à peu près quelle partie de l'écran.
 - La caméra doit être au-dessus de l'écran principal, et le visage éclairé de face.
+- Une seule main est suivie à la fois, pour réagir plus vite. Si les deux sont visibles, ce n'est pas toujours celle que tu voudrais.
 - La main doit être visible en entier par la caméra. Une main posée sur le clavier ou la souris ne l'est pas.
 - Windows empêche de faire défiler un logiciel lancé en administrateur.
 

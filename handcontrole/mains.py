@@ -305,7 +305,9 @@ class AnalyseurMains:
             vision.HandLandmarkerOptions(
                 base_options=BaseOptions(model_asset_buffer=modele.read_bytes()),
                 running_mode=vision.RunningMode.VIDEO,
-                num_hands=2,
+                # Avec deux mains, MediaPipe cherche la seconde à chaque image tant qu'elle manque,
+                # ce qui double le temps de calcul.
+                num_hands=1,
             )
         )
         self._dernier_ms = -1
