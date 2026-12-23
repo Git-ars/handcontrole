@@ -19,6 +19,7 @@ ANCIENS_DEFAUTS = {
 }
 VITESSES_POSSIBLES = (30.0, 3000.0)
 VITESSES_MAIN_POSSIBLES = (60.0, 6000.0)
+VITESSES_BALAYAGE_POSSIBLES = (30.0, 3000.0)
 
 
 def dossier_donnees() -> Path:
@@ -59,6 +60,9 @@ class Reglages:
     main_inversee: bool = False
     # Écart entre le pouce et l'index, en longueurs de paume, sous lequel on pince.
     seuil_pince: float = 0.35
+    # Défilement en balayant l'air avec l'index, dans la même unité que la vitesse de la main.
+    balayage_actif: bool = True
+    vitesse_balayage: float = 240.0
 
     camera: int = 0
 
@@ -100,6 +104,8 @@ class Reglages:
     def multiplier_vitesse_main(self, facteur: float) -> None:
         lente, rapide = VITESSES_MAIN_POSSIBLES
         self.vitesse_main = min(max(self.vitesse_main * facteur, lente), rapide)
+        lente, rapide = VITESSES_BALAYAGE_POSSIBLES
+        self.vitesse_balayage = min(max(self.vitesse_balayage * facteur, lente), rapide)
 
     def enregistrer(self, chemin: Path) -> None:
         chemin.parent.mkdir(parents=True, exist_ok=True)

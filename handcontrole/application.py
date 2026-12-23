@@ -14,7 +14,7 @@ from .calibrage import CIBLES, HORS_ECRAN, Calibrage, CalibrageImpossible, Cible
 from .defilement import ABSENCE_TOLEREE, FENETRE_LISSAGE, Defileur, Molette
 from .fenetre import REGLAGES_AJUSTABLES, TITRE, Fenetre
 from .interface import ACTIF, ALERTE, DISCRET, TEXTE, Bandeau, EcranCalibrage, PointCentral
-from .mains import Main, Pince
+from .mains import Balayage, Main, Pince
 from .maj import MisesAJour
 from .regard import Mesure
 from .reglages import Reglages
@@ -23,7 +23,7 @@ PERIODE_MS = 15
 IMAGE_PERIMEE = 0.5  # secondes sans nouvelle image avant d'arrêter de défiler
 DUREE_FIXATION = 0.9  # temps laissé aux yeux pour rejoindre le point
 DUREE_MESURE = 1.1
-# Pause des yeux après avoir lâché la page : le temps de replacer la main et de pincer encore.
+# Pause des yeux et du balayage après avoir lâché la page : le temps de replacer la main et de pincer encore.
 REPOS_YEUX = 1.0
 
 RACCOURCIS = "PYMRCQ"
@@ -41,6 +41,7 @@ class Application:
         self.calibrage = Calibrage.charger(self.chemin_calibrage)
         self.defileur = Defileur(reglages)
         self.pince = Pince(reglages)
+        self.balayage = Balayage(reglages)
         self.molette = Molette(reglages.pas_molette)
 
         self.en_pause = False
@@ -48,6 +49,7 @@ class Application:
         self._deplacement = 0.0  # voulu par la main, en unités de molette
         self._yeux_en_repos = False
         self._fin_pince = -REPOS_YEUX
+        self._fin_balayage = -REPOS_YEUX
         self._numero_image = 0
         self._instant_image = 0.0
         self._dernier_pas = time.monotonic()
@@ -169,6 +171,8 @@ class Application:
             self.molette.pas = valeur
         elif nom == "camera":
             self.relancer_camera()
+        elif nom == "balayage_actif":
+            self._arreter_defilement()
         self._montrer_reglages()
 
     def reglages_par_defaut(self) -> None:
@@ -336,31 +340,50 @@ class Application:
             self._afficher("En pause", ALERTE, position, True)
             return
 
-        if self.pince.tenue:
-            unites = self.molette.ajouter(self._deplacement)
+        main_defile = self.pince.tenue or self.balayage.actif
+        if main_defile:
+            elan = self._sens_main * self.balayage.avancer(duree) * self.reglages.vitesse_balayage
+            unites = self.molette.ajouter(self._deplacement + elan)
         else:
             unites = self.molette.avancer(self.vitesse, duree)
         self._deplacement = 0.0
-        if (self.vitesse or self.pince.tenue) and not self.systeme.souris_sur_fenetre_active():
+        if (self.vitesse or main_defile) and not self.systeme.souris_sur_fenetre_active():
             self.molette.vider()
             texte, couleur = "Pose la souris sur ton document", ALERTE
         elif unites:
             self.systeme.defiler(unites)
         self._afficher(texte, couleur, position, False)
 
+    @property
+    def _sens_main(self) -> int:
+        # Main vers le haut (négatif) : la page monte avec elle, donc on descend dans le document.
+        return 1 if self.reglages.main_inversee else -1
+
     def _suivre_mains(self, mains: list[Main]) -> None:
         tenait = self.pince.tenue
-        # Main vers le haut (négatif) : la page monte avec elle, donc on descend dans le document.
-        sens = 1 if self.reglages.main_inversee else -1
-        self._deplacement += sens * self.pince.mettre_a_jour(self._instant_image, mains) * self.reglages.vitesse_main
+        self._deplacement += self._sens_main * self.pince.mettre_a_jour(self._instant_image, mains) * self.reglages.vitesse_main
         if self.pince.tenue:
             self._fin_pince = self._instant_image
         if self.pince.tenue != tenait:
             self.molette.vider()
+        self._suivre_balayage(mains)
+
+    def _suivre_balayage(self, mains: list[Main]) -> None:
+        # Pincer arrête l'élan ; ensuite, la main qui se replace ne doit pas passer pour un balayage.
+        if not self.reglages.balayage_actif or self._instant_image - self._fin_pince < REPOS_YEUX:
+            self.balayage.reinitialiser()
+            return
+        balayait = self.balayage.actif
+        avance = self.balayage.mettre_a_jour(self._instant_image, mains)
+        self._deplacement += self._sens_main * avance * self.reglages.vitesse_balayage
+        if self.balayage.actif:
+            self._fin_balayage = self._instant_image
+            if not balayait:
+                self.molette.vider()
 
     def _suivre_yeux(self, mesure: Mesure | None) -> None:
         # La main passe avant les yeux, sinon les deux se contrediraient.
-        self._yeux_en_repos = self._instant_image - self._fin_pince < REPOS_YEUX
+        self._yeux_en_repos = self._instant_image - max(self._fin_pince, self._fin_balayage) < REPOS_YEUX
         if self._yeux_en_repos:
             self.vitesse = 0.0
             self.defileur.reinitialiser()
@@ -373,9 +396,13 @@ class Application:
         r = self.reglages
         if self.pince.tenue:
             return "Page tenue : bouge la main", ACTIF
+        if self.balayage.actif:
+            return "La page suit ton doigt", ACTIF
         if not r.yeux_actifs and not r.mains_actives:
             return "Yeux et mains désactivés", DISCRET
         if self.pince.main_vue and (not r.yeux_actifs or self._yeux_en_repos or self.calibrage is None):
+            if self.balayage.doigt_vu:
+                return "Doigt vu : balaie pour défiler", TEXTE
             return "Main vue : pince pour défiler", TEXTE
         if not r.yeux_actifs:
             return "Montre ta main à la caméra", DISCRET
@@ -398,8 +425,10 @@ class Application:
         self._deplacement = 0.0
         self._yeux_en_repos = False
         self._fin_pince = -REPOS_YEUX
+        self._fin_balayage = -REPOS_YEUX
         self.defileur.reinitialiser()
         self.pince.reinitialiser()
+        self.balayage.reinitialiser()
         self.molette.vider()
 
     # --- Calibrage -------------------------------------------------------

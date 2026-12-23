@@ -4,7 +4,7 @@ import time
 import tkinter
 
 import pytest
-from simulation import SuiviSimule, SystemeSimule, main_simulee
+from simulation import SuiviSimule, SystemeSimule, doigt_simule, main_simulee
 
 from handcontrole import application
 from handcontrole.application import Application
@@ -192,6 +192,61 @@ def test_la_main_passe_avant_les_yeux(appli):
     assert appli._ecran is None
     avancer(appli, 1.5)
     assert envois
+
+
+def bouger_doigt(appli, depart, arrivee, duree=0.3, attente=0.0):
+    debut = time.monotonic()
+
+    def placer():
+        fraction = min((time.monotonic() - debut) / duree, 1)
+        appli.suivi.mains = [doigt_simule(depart + fraction * (arrivee - depart))]
+
+    avancer(appli, duree + attente, placer)
+
+
+def test_balayer_avec_l_index_defile(appli):
+    envois = appli.systeme.envois
+    appli.basculer_yeux()
+    bouger_doigt(appli, 400, 400, 0.4)
+    # Doigt vers le haut : on descend, et son retour ne fait pas remonter.
+    bouger_doigt(appli, 400, 200)
+    bouger_doigt(appli, 200, 400)
+    bouger_doigt(appli, 400, 400, 1.5)
+    assert min(envois) > 0 and 500 < sum(envois) < 1500
+    assert not appli.balayage.actif
+    # Dans l'autre sens après une pause ; pincer arrête l'élan.
+    envois.clear()
+    bouger_doigt(appli, 400, 600, attente=0.1)
+    assert envois and max(envois) < 0 and appli.balayage.actif
+    bouger_main(appli, 460, 460, duree=0.1)
+    assert appli.pince.tenue and not appli.balayage.actif
+
+    # Replacer la main après avoir lâché la page ne balaie pas.
+    envois.clear()
+    bouger_doigt(appli, 600, 400, attente=0.3)
+    assert envois == []
+
+    # Désactivé : plus rien, et le choix est retenu.
+    avancer(appli, 1)
+    appli.fenetre.case_balayage.invoke()
+    bouger_doigt(appli, 400, 400, 0.4)
+    bouger_doigt(appli, 400, 200, attente=0.3)
+    assert envois == [] and not Reglages.charger(appli.chemin_reglages).balayage_actif
+
+
+def test_le_balayage_passe_avant_les_yeux(appli):
+    calibrer(appli)
+    envois = appli.systeme.envois
+    appli.suivi.hauteur, appli.suivi.cote = 0.92, 0.5
+    bouger_doigt(appli, 200, 200, 1.5)
+    assert envois and min(envois) > 0
+    # Les yeux demandent de descendre, le doigt de remonter : le doigt gagne.
+    bouger_doigt(appli, 200, 400, 0.2)
+    envois.clear()
+    bouger_doigt(appli, 400, 400, 0.8)
+    assert envois and max(envois) < 0
+    avancer(appli, 3)
+    assert envois[-1] > 0
 
 
 def test_activer_les_yeux_sans_calibrage_le_demande(appli):

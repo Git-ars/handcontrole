@@ -44,6 +44,11 @@ def main_simulee(y: float, pince: bool = True, x: float = 600, paume: float = 10
     return Main(**{"x": x, "y": y, "paume": paume, "ecart": 0.2 if pince else 0.8, "index": 0.8, **autres})
 
 
+def doigt_simule(y: float, x: float = 600, **autres) -> Main:
+    """Une main qui pointe l'index, dont le bout est à la hauteur `y`."""
+    return main_simulee(y + 60, pince=False, x=x, **{"autres": 0.3, "bout": (x, y), **autres})
+
+
 class SuiviSimule:
     """Remplace la webcam : `hauteur` est ce que regarde la personne simulée, `mains` ce qu'elle montre."""
 

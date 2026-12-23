@@ -16,6 +16,13 @@ Avec une main, gauche ou droite :
 - **Bouge la main** en pinçant : la page la suit, comme sur un téléphone. Main vers le haut, le document descend.
 - **Ouvre les doigts** : tu lâches la page. Replace la main et pince à nouveau pour continuer.
 
+Ou en balayant l'air avec un doigt, comme sur un écran tactile :
+
+- **Lève l'index seul**, les autres doigts repliés, et marque un court arrêt devant la caméra.
+- **Balaie d'un geste vif** vers le haut pour descendre, vers le bas pour remonter. La page garde de l'élan puis ralentit.
+- **Ramène le doigt** aussitôt et recommence : ce retour ne compte pas. Pour changer de sens, attends une seconde.
+- **Pince** pour arrêter la page dans son élan.
+
 Chaque suivi s'active ou se désactive séparément. Quand les deux sont actifs, la main passe avant les yeux, qui
 attendent une seconde après que tu as lâché la page.
 
@@ -30,7 +37,7 @@ attendent une seconde après que tu as lâché la page.
 ## La fenêtre
 
 - **Ce que voit la caméra** : l'image en miroir, avec tes iris cerclés et le squelette de tes mains. Le trait entre le
-  pouce et l'index devient vert quand le programme pense que tu pinces, et toute la main quand tu tiens la page.
+  pouce et l'index devient vert quand le programme pense que tu pinces, et toute la main quand tu tiens la page. L'index devient vert quand il est prêt à balayer.
 - **Où le programme pense que tu regardes** : un petit écran avec les zones qui font défiler. Les pointillés sont la
   limite au-delà de laquelle tu regardes ailleurs. Le côté gauche ou droit est moins précis que la hauteur.
 - **Les réglages** agissent tout de suite et sont retenus. « Réglages par défaut » les remet comme au départ, sans toucher
@@ -58,7 +65,7 @@ passent, GitHub la publie tout seul.
 | | Réglages | Affiche la fenêtre |
 | Ctrl+Alt+Q | Quitter | Ferme le programme |
 
-Les boutons − et + du bandeau changent la vitesse des yeux et celle des mains. Tous ces choix sont retenus pour la fois
+Les boutons − et + du bandeau changent la vitesse des yeux et celle des mains (pincement et balayage ensemble). Tous ces choix sont retenus pour la fois
 suivante. Le calibrage ne sert qu'aux yeux : avec les mains seules, il n'est pas demandé.
 
 Pour déplacer le bandeau, fais-le glisser en le tenant ailleurs que sur un bouton. Contre un côté de l'écran il
@@ -80,6 +87,8 @@ La jauge du bandeau montre où le programme pense que tu regardes. Les deux trai
 | Affiche « Tu regardes ailleurs » à tort | recentrer, sinon augmenter la tolérance |
 | Trop rapide ou trop lent | « Vitesse », ou − et + du bandeau |
 | La page part dans le mauvais sens avec la main | « Inverser le sens de la main » |
+| Un balayage défile trop ou pas assez | « Vitesse en balayant » |
+| La page défile quand tu bouges le doigt sans le vouloir | décocher « Balayer avec l'index levé » |
 | Le pincement n'est pas reconnu | augmenter « Écart des doigts pour pincer » |
 | La page est attrapée sans pincer | baisser « Écart des doigts pour pincer » |
 | Un logiciel ne défile pas | « Défiler par crans » |
