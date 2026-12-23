@@ -61,6 +61,7 @@ class Application:
         self._recolte: list[tuple[Cible, list[Mesure]]] = []
         self._mesures: list[Mesure] = []
         self._debut_cible: float | None = None
+        self._enregistrement_signale = False
 
         self.racine = tk.Tk()
         self.racine.report_callback_exception = self._signaler_panne
@@ -125,6 +126,10 @@ class Application:
         traceback.print_exception(genre, erreur, trace)
         messagebox.showerror(TITRE, f"Une erreur imprévue arrête le programme :\n{genre.__name__} : {erreur}")
         self.quitter()
+
+    def prevenir(self, texte: str) -> None:
+        """Montre un message dès que possible, sans arrêter le programme."""
+        self.racine.after_idle(lambda: messagebox.showwarning(TITRE, texte))
 
     # --- Commandes -------------------------------------------------------
 
@@ -194,7 +199,20 @@ class Application:
         self.fenetre.montrer_reglages()
 
     def _enregistrer_reglages(self) -> None:
-        self.reglages.enregistrer(self.chemin_reglages)
+        self._enregistrer(self.reglages, self.chemin_reglages)
+
+    def _enregistrer(self, donnees: Reglages | Calibrage, chemin: Path) -> None:
+        """Un enregistrement refusé ne doit pas arrêter le programme. Prévient une seule fois."""
+        try:
+            donnees.enregistrer(chemin)
+        except OSError as erreur:
+            print(f"Enregistrement impossible : {erreur}")
+            if not self._enregistrement_signale:
+                self._enregistrement_signale = True
+                self.prevenir(
+                    "Tes choix ne peuvent pas être enregistrés. Le programme continue, "
+                    f"mais il risque de les oublier en se fermant.\n\n{erreur}"
+                )
 
     def demander_calibrage(self) -> None:
         if self._ecran is not None:
@@ -479,7 +497,7 @@ class Application:
             )
             return
         self.calibrage = resultat
-        self.calibrage.enregistrer(self.chemin_calibrage)
+        self._enregistrer(self.calibrage, self.chemin_calibrage)
         self._fermer_calibrage()
 
     def _proposer_reprise(self, explication: str) -> None:
@@ -504,7 +522,7 @@ class Application:
         if not self._mesurer(maintenant, mesure):
             return
         if self.calibrage.recentrer(self._mesures):
-            self.calibrage.enregistrer(self.chemin_calibrage)
+            self._enregistrer(self.calibrage, self.chemin_calibrage)
         self._abandonner_recentrage()
 
     def _abandonner_recentrage(self) -> None:

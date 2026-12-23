@@ -94,8 +94,9 @@ La jauge du bandeau montre où le programme pense que tu regardes. Les deux trai
 | Un logiciel ne défile pas | « Défiler par crans » |
 | Mauvaise webcam | « Caméra » |
 
-Les choix sont dans `%APPDATA%\handcontrole\reglages.json`. En cas de problème, `journal.txt`, à côté, contient les erreurs
-du dernier lancement.
+Les choix sont dans `%APPDATA%\handcontrole\reglages.json`. S'il est abîmé, le programme remet les
+réglages par défaut et garde l'ancien dans `reglages-abime.json`. En cas de problème, `journal.txt`, à côté, contient les
+erreurs des derniers lancements.
 
 ## Limites
 
@@ -116,3 +117,6 @@ car des versions plus récentes envoient des statistiques d'usage à Google.
 pip install -r requirements.txt -r requirements-dev.txt
 python -m pytest
 ```
+
+Les versions de tous les outils sont figées dans `requirements.txt`, calculé à partir de `requirements.in`. La commande
+pour les mettre à jour est écrite en haut du fichier.

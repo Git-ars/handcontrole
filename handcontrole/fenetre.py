@@ -7,13 +7,13 @@ import tkinter as tk
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from . import TITRE
 from .calibrage import HAUTEUR_CAMERA
 from .interface import ACCENT, ACTIF, ALERTE, DISCRET, FOND, POLICE, TEXTE, echelle
 from .mains import INDEX, POUCE
 from .reglages import VITESSES_BALAYAGE_POSSIBLES, VITESSES_MAIN_POSSIBLES, VITESSES_POSSIBLES, Reglages
 from .webcam import Apercu
 
-TITRE = "HandControle"
 PANNEAU = "#1d232d"
 CREUX = "#0d1015"
 RAIL = "#3a4353"

@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from handcontrole import fichiers
 from handcontrole.reglages import ANCIENS_DEFAUTS, Reglages
 
 
@@ -30,3 +31,30 @@ def test_explique_un_fichier_illisible(tmp_path, contenu):
     chemin.write_text(contenu)
     with pytest.raises(ValueError, match="reglages.json"):
         Reglages.charger(chemin)
+
+
+@pytest.mark.parametrize("contenu", ["", '{"version": 3, "seuil_b', "\0" * 50])
+def test_un_fichier_abime_est_mis_de_cote(tmp_path, contenu):
+    chemin = tmp_path / "reglages.json"
+    chemin.write_text(contenu)
+    reglages, message = Reglages.charger_ou_reparer(chemin)
+    assert reglages == Reglages() and "reglages-abime.json" in message
+    assert (tmp_path / "reglages-abime.json").read_text() == contenu
+    # Le lancement suivant est normal.
+    assert Reglages.charger_ou_reparer(chemin) == (Reglages(), "")
+
+
+def test_une_coupure_pendant_l_ecriture_garde_l_ancien_fichier(tmp_path, monkeypatch):
+    chemin = tmp_path / "reglages.json"
+    Reglages(camera=2).enregistrer(chemin)
+
+    def coupure(*_):
+        raise OSError("disque plein")
+
+    monkeypatch.setattr(fichiers.os, "fsync", coupure)
+    with pytest.raises(OSError, match="disque plein"):
+        Reglages(camera=3).enregistrer(chemin)
+    assert Reglages.charger(chemin).camera == 2
+    assert [f.name for f in tmp_path.iterdir()] == ["reglages.json"]
+    # Au premier lancement, ne pas pouvoir enregistrer n'empêche pas de s'ouvrir.
+    assert Reglages.charger(tmp_path / "autre.json") == Reglages()

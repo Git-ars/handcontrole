@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .fichiers import ecrire
 from .regard import ECARTS_MINIMAUX, NOMS_MESURES, Mesure
 
 HAUTEUR_CAMERA = -0.15  # place attribuée à la webcam, au-dessus de l'écran
@@ -127,7 +128,6 @@ class Calibrage:
         return True
 
     def enregistrer(self, chemin: Path) -> None:
-        chemin.parent.mkdir(parents=True, exist_ok=True)
         contenu = {
             "mesures": list(NOMS_MESURES),
             "centre": self.centre.tolist(),
@@ -143,7 +143,7 @@ class Calibrage:
             "recolte": self.recolte,
             "decalage": self.decalage,
         }
-        chemin.write_text(json.dumps(contenu, indent=2), encoding="utf-8")
+        ecrire(chemin, json.dumps(contenu, indent=2))
 
     @classmethod
     def charger(cls, chemin: Path) -> Calibrage | None:

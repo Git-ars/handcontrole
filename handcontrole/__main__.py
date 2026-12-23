@@ -5,9 +5,13 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import time
+import traceback
 from pathlib import Path
 
 from .reglages import Reglages, dossier_donnees
+
+JOURNAL_MAXIMAL = 500_000  # octets ; au-delà, on en commence un nouveau
 
 
 def main() -> int:
@@ -15,37 +19,59 @@ def main() -> int:
         print("handcontrole fonctionne seulement sous Windows.")
         return 1
     dossier = dossier_donnees()
-    dossier.mkdir(parents=True, exist_ok=True)
     if sys.argv[1:] == ["--preparer"]:
         return preparer(dossier)
-    if sys.stdout is None:
-        # Sans terminal, les messages vont dans un fichier.
-        sys.stdout = sys.stderr = open(dossier / "journal.txt", "w", encoding="utf-8", buffering=1)
 
-    from .fenetre import TITRE
+    # Ces modules n'ont besoin d'aucun outil installé : sinon, un outil abîmé ne pourrait pas être signalé.
+    from . import TITRE
     from .installation import RACINE, outils_a_jour
     from .windows import InstanceUnique, SystemeWindows, montrer_erreur
 
-    systeme = SystemeWindows()
-    systeme.preparer()
-    if not outils_a_jour():
-        os.startfile(RACINE / "lancer.bat")  # installe ce qui manque, puis relance l'application
-        return 0
     instance = InstanceUnique()
     if instance.deja_lancee:
         instance.montrer_l_autre(TITRE)
         return 0
     try:
+        dossier.mkdir(parents=True, exist_ok=True)
+        if sys.stdout is None:
+            sys.stdout = sys.stderr = _ouvrir_journal(dossier)
+        systeme = SystemeWindows()
+        systeme.preparer()
+        if not outils_a_jour():
+            os.startfile(RACINE / "lancer.bat")  # installe ce qui manque, puis relance l'application
+            return 0
         redemarrer = _lancer(systeme, dossier)
-    except (ValueError, OSError) as erreur:
-        print(erreur)
-        montrer_erreur(TITRE, str(erreur))
+    except Exception as erreur:  # sans terminal, toute erreur doit se voir
+        traceback.print_exc()
+        montrer_erreur(TITRE, _expliquer(erreur, dossier))
         return 1
     finally:
         instance.liberer()
     if redemarrer:
         subprocess.Popen([sys.executable, "-m", "handcontrole"], cwd=RACINE)
     return 0
+
+
+def _ouvrir_journal(dossier: Path):
+    """Sans terminal, les messages vont dans un fichier, à la suite de ceux des lancements précédents."""
+    chemin = dossier / "journal.txt"
+    try:
+        if chemin.stat().st_size > JOURNAL_MAXIMAL:
+            os.replace(chemin, dossier / "journal-precedent.txt")
+    except OSError:
+        pass  # pas encore de journal, ou ouvert ailleurs : on écrit à la suite
+    journal = open(chemin, "a", encoding="utf-8", buffering=1)
+    journal.write(f"--- Lancement du {time.strftime('%d/%m/%Y à %H:%M:%S')} ---\n")
+    return journal
+
+
+def _expliquer(erreur: Exception, dossier: Path) -> str:
+    if isinstance(erreur, (ValueError, OSError)):
+        return str(erreur)
+    return (
+        f"Une erreur imprévue empêche le programme de s'ouvrir :\n{type(erreur).__name__} : {erreur}\n\n"
+        f"Les détails sont dans {dossier / 'journal.txt'}"
+    )
 
 
 def _lancer(systeme, dossier: Path) -> bool:
@@ -56,10 +82,12 @@ def _lancer(systeme, dossier: Path) -> bool:
     from .maj import MisesAJour
     from .webcam import SuiviWebcam
 
-    reglages = Reglages.charger(dossier / "reglages.json")
+    reglages, avertissement = Reglages.charger_ou_reparer(dossier / "reglages.json")
     suivi = SuiviWebcam(*_modeles(dossier), reglages.camera)
     application = Application(suivi, systeme, reglages, dossier, MisesAJour(__version__, RACINE), __version__)
     application.racine.iconbitmap(default=str(ICONE))
+    if avertissement:
+        application.prevenir(avertissement)
     application.lancer()
     return application.redemarrer
 

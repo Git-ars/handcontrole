@@ -7,6 +7,7 @@ import os
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
+from .fichiers import ecrire
 
 VERSION = 3
 # Valeurs par défaut des versions précédentes, que le programme écrivait dans le fichier.
@@ -77,7 +78,7 @@ class Reglages:
         """Lit le fichier, ou le crée avec les valeurs par défaut."""
         if not chemin.exists():
             reglages = cls()
-            reglages.enregistrer(chemin)
+            reglages._essayer_d_enregistrer(chemin)
             return reglages
         try:
             contenu = json.loads(chemin.read_text(encoding="utf-8-sig"))
@@ -92,8 +93,22 @@ class Reglages:
         if reglages.pas_molette < 1:
             raise ValueError(f"pas_molette doit valoir au moins 1 dans {chemin}")
         if len(valeurs) < len(connus):  # montre aussi les nouveaux réglages
-            reglages.enregistrer(chemin)
+            reglages._essayer_d_enregistrer(chemin)
         return reglages
+
+    @classmethod
+    def charger_ou_reparer(cls, chemin: Path) -> tuple[Reglages, str]:
+        """Comme `charger`, mais un fichier abîmé est mis de côté. Renvoie aussi le message à montrer, ou ""."""
+        try:
+            return cls.charger(chemin), ""
+        except ValueError as erreur:
+            print(erreur)
+        copie = chemin.with_name("reglages-abime.json")
+        os.replace(chemin, copie)
+        return cls.charger(chemin), (
+            "Le fichier de réglages était abîmé : les réglages par défaut ont été remis.\n"
+            f"L'ancien fichier est gardé ici : {copie}"
+        )
 
     def multiplier_vitesse(self, facteur: float) -> None:
         lente, rapide = VITESSES_POSSIBLES
@@ -108,6 +123,11 @@ class Reglages:
         self.vitesse_balayage = min(max(self.vitesse_balayage * facteur, lente), rapide)
 
     def enregistrer(self, chemin: Path) -> None:
-        chemin.parent.mkdir(parents=True, exist_ok=True)
-        contenu = {"version": VERSION, **asdict(self)}
-        chemin.write_text(json.dumps(contenu, indent=2), encoding="utf-8")
+        ecrire(chemin, json.dumps({"version": VERSION, **asdict(self)}, indent=2))
+
+    def _essayer_d_enregistrer(self, chemin: Path) -> None:
+        """Au démarrage, mieux vaut s'ouvrir sans enregistrer que ne pas s'ouvrir."""
+        try:
+            self.enregistrer(chemin)
+        except OSError as erreur:
+            print(f"Réglages non enregistrés : {erreur}")
