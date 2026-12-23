@@ -350,3 +350,19 @@ def test_une_mise_a_jour_installee_redemarre(appli):
     appli.racine.after(3000, appli.racine.quit)
     appli.racine.mainloop()
     assert appli.redemarrer
+
+
+def test_un_enregistrement_refuse_previent_une_fois_et_continue(appli, monkeypatch):
+    messages = []
+    monkeypatch.setattr(application.messagebox, "showwarning", lambda titre, texte: messages.append(texte))
+
+    def refuser(*_):
+        raise PermissionError("accès refusé")
+
+    monkeypatch.setattr(Reglages, "enregistrer", refuser)
+    appli.racine.after(0, appli.basculer_mains)
+    avancer(appli, 0.2)
+    appli.racine.after(0, appli.basculer_mains)
+    avancer(appli, 0.2)
+    assert appli.reglages.mains_actives
+    assert len(messages) == 1 and "accès refusé" in messages[0]
